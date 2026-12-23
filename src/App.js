@@ -35,6 +35,8 @@
     Moon,
     BarChart3,
     Flame,
+    LayoutGrid,
+    List,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -235,17 +237,16 @@
     return 'text-sm sm:text-lg leading-relaxed';
   }
 
-  // Flexible width tier for Summary cards so short words pack 4-5 per row and long sentences get 2-3 per row
+  // Golden Sweet Spot flexible width for Summary cards: max 3-4 spacious cards/row on Laptop, 2 for long sentences
   function getFlexCardBasis(item, showAllDetails) {
-    if (showAllDetails) return '340px';
+    if (showAllDetails) return '360px';
     const germanLen = `${item.articleKey ? `${item.articleKey} ` : ''}${item.german || ''}`.trim().length;
     const arabicLen = String(item.arabic || '').trim().length;
     const ipaLen = String(item.ipa || '').trim().length;
     const weight = Math.max(germanLen * 1.15, arabicLen * 0.95, ipaLen * 0.72);
-    if (weight <= 18) return '208px'; // 5 cards/row on 1280px
-    if (weight <= 28) return '262px'; // 4 cards/row on 1280px
-    if (weight <= 44) return '350px'; // 3 cards/row on 1280px
-    return '470px'; // 2 cards/row on 1280px for long sentences
+    if (weight <= 22) return '272px'; // Max 4 spacious cards/row on 1280px
+    if (weight <= 38) return '355px'; // 3 spacious cards/row on 1280px
+    return '490px'; // 2 wide cards/row for long sentences
   }
 
   // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
@@ -334,7 +335,8 @@
     const [flashcardMode, setFlashcardMode] = useState(false);
     const [revealedCards, setRevealedCards] = useState({});
     const [showAllCardDetails, setShowAllCardDetails] = useState(false);
-    const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, pinned }
+    const [summaryViewMode, setSummaryViewMode] = useState('cards'); // 'cards' | 'list'
+    const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, alignRight, pinned }
 
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -3235,6 +3237,22 @@
                     <button
                       type="button"
                       onClick=${() => {
+                        setSummaryViewMode((prev) => (prev === 'cards' ? 'list' : 'cards'));
+                        setActiveNotePopover(null);
+                      }}
+                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      title=${summaryViewMode === 'cards' ? 'التبديل لوضع القائمة السريعة' : 'التبديل لوضع البطاقات'}
+                    >
+                      ${summaryViewMode === 'cards'
+                        ? html`<${List} className="w-3.5 h-3.5" />`
+                        : html`<${LayoutGrid} className="w-3.5 h-3.5" />`}
+                      <span>${summaryViewMode === 'cards' ? 'قائمة' : 'بطاقات'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick=${() => {
                         setFlashcardMode(!flashcardMode);
                         setRevealedCards({});
                       }}
@@ -3286,6 +3304,44 @@
                   </div>
 
                   <div className="hidden sm:flex items-center gap-2 shrink-0">
+                    <!-- Cards / List Segmented Toggle -->
+                    <div className="inline-flex bg-black/[0.05] p-0.5 rounded-xl">
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setSummaryViewMode('cards');
+                          setActiveNotePopover(null);
+                        }}
+                        style=${
+                          summaryViewMode === 'cards'
+                            ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                            : { color: THEME.fg }
+                        }
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                        title="عرض البطاقات المريحة (3-4 في الصف)"
+                      >
+                        <${LayoutGrid} className="w-3.5 h-3.5" />
+                        <span>بطاقات</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setSummaryViewMode('list');
+                          setActiveNotePopover(null);
+                        }}
+                        style=${
+                          summaryViewMode === 'list'
+                            ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                            : { color: THEME.fg }
+                        }
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                        title="عرض القائمة السريعة (سطر لكل كلمة)"
+                      >
+                        <${List} className="w-3.5 h-3.5" />
+                        <span>قائمة</span>
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick=${() => {
@@ -3303,6 +3359,22 @@
                       <${BookOpen} className="w-3.5 h-3.5" />
                       <span>${showAllCardDetails ? 'عرض مضغوط' : 'إظهار الملاحظات'}</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setSummaryViewMode((prev) => (prev === 'cards' ? 'list' : 'cards'));
+                        setActiveNotePopover(null);
+                      }}
+                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      title=${summaryViewMode === 'cards' ? 'التبديل لوضع القائمة السريعة' : 'التبديل لوضع البطاقات'}
+                    >
+                      ${summaryViewMode === 'cards'
+                        ? html`<${List} className="w-3.5 h-3.5" />`
+                        : html`<${LayoutGrid} className="w-3.5 h-3.5" />`}
+                      <span>${summaryViewMode === 'cards' ? 'قائمة' : 'بطاقات'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick=${() => {
@@ -3348,8 +3420,282 @@
                 `}
               </div>
 
-              <!-- Vocabulary Cards Flex Grid (Flexible content-based widths: 2, 3, 4, or 5 cards per row!) -->
-              <div className="flex flex-wrap gap-2.5">
+              <!-- Vocabulary Display: Spacious Flexible Cards (3-4/row) OR Ultra-Clean Quick List -->
+              ${summaryViewMode === 'list'
+                ? html`
+                    <div className="bg-white rounded-2xl border border-black/[0.09] shadow-xs divide-y divide-black/[0.06]">
+                      ${filteredItems.map((it) => {
+                        const artStyle = getArticleStyle(it.articleKey, isDark);
+                        const isRevealed = !flashcardMode || !!revealedCards[it.index_];
+                        const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning);
+                        const isPopoverOpen =
+                          !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
+                        const mKey = window.MistakeBank.getItemKey(it);
+                        const isFlagged = activeMistakeKeySet.has(mKey);
+
+                        return html`
+                          <div
+                            key=${it.index_}
+                            className=${`group relative px-3 sm:px-4 py-2.5 transition-colors hover:bg-slate-50/70 ${
+                              isPopoverOpen ? 'z-30' : 'hover:z-20'
+                            }`}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                              <!-- Right side (RTL): German word + Audio -->
+                              <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:min-w-[230px] sm:w-[28%] shrink-0">
+                                <div dir="ltr" className="flex items-center gap-2 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick=${() =>
+                                      speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                                    }
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                    className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
+                                    title="استماع للنطق بالألمانية"
+                                  >
+                                    <${Volume2} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <div className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                                    ${it.articleKey &&
+                                    html`
+                                      <span style=${{ color: artStyle.fg }} className="font-bold mr-1">
+                                        ${it.articleKey}
+                                      </span>
+                                    `}
+                                    ${it.german}
+                                  </div>
+                                </div>
+
+                                <!-- Mobile quick actions on row 1 -->
+                                <div className="flex sm:hidden items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick=${() => {
+                                      if (isFlagged) {
+                                        setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                        showToast('تمت الإزالة من بنك الأخطاء');
+                                      } else {
+                                        const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                        if (res.added) {
+                                          setMistakesMap(res.nextMap);
+                                          showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                        }
+                                      }
+                                    }}
+                                    style=${
+                                      isFlagged
+                                        ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                                        : undefined
+                                    }
+                                    className="p-1 rounded-lg text-slate-400"
+                                    title=${isFlagged ? 'في بنك الأخطاء' : 'إضافة لبنك الأخطاء'}
+                                  >
+                                    <${Flag} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => openEditDrawer(it)}
+                                    className="p-1 rounded-lg text-slate-500"
+                                    title="تعديل"
+                                  >
+                                    <${Pencil} className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <!-- Center: Arabic meaning + IPA (or Flashcard reveal) -->
+                              ${isRevealed
+                                ? html`
+                                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 flex-1 min-w-0">
+                                      <div className="text-sm sm:text-base font-bold text-teal-800 sm:min-w-[140px] sm:flex-1">
+                                        ${it.arabic}
+                                      </div>
+                                      ${it.ipa &&
+                                      html`
+                                        <div
+                                          dir="rtl"
+                                          className="text-xs sm:text-sm font-semibold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-0.5 rounded-lg whitespace-nowrap"
+                                        >
+                                          ${renderPhoneticText(it.ipa)}
+                                        </div>
+                                      `}
+                                    </div>
+                                  `
+                                : html`
+                                    <div className="flex-1">
+                                      <button
+                                        type="button"
+                                        onClick=${() => toggleRevealCard(it.index_)}
+                                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                        className="px-4 py-1.5 rounded-xl text-xs font-bold"
+                                      >
+                                        اضغط لإظهار المعنى والنطق
+                                      </button>
+                                    </div>
+                                  `}
+
+                              <!-- Left side (RTL): Category + Note Popover + Desktop Actions -->
+                              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                                <span
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[130px]"
+                                >
+                                  ${it.category}
+                                </span>
+
+                                ${hasExtraDetails &&
+                                !showAllCardDetails &&
+                                html`
+                                  <div
+                                    className="relative shrink-0"
+                                    onMouseEnter=${(e) => {
+                                      const pos = computePopoverPlacement(e.currentTarget);
+                                      setActiveNotePopover((prev) =>
+                                        prev && prev.idx === it.index_ && prev.pinned
+                                          ? prev
+                                          : { idx: it.index_, ...pos, pinned: false }
+                                      );
+                                    }}
+                                    onMouseLeave=${() => {
+                                      setActiveNotePopover((prev) =>
+                                        prev && prev.idx === it.index_ && !prev.pinned ? null : prev
+                                      );
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick=${(e) => {
+                                        e.stopPropagation();
+                                        const pos = computePopoverPlacement(e.currentTarget);
+                                        setActiveNotePopover((prev) =>
+                                          prev && prev.idx === it.index_ && prev.pinned
+                                            ? null
+                                            : { idx: it.index_, ...pos, pinned: true }
+                                        );
+                                      }}
+                                      style=${
+                                        isPopoverOpen
+                                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                          : { backgroundColor: THEME.lane, color: THEME.primary }
+                                      }
+                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap"
+                                    >
+                                      <${Sparkles} className="w-3 h-3" />
+                                      <span>ملاحظة</span>
+                                    </button>
+
+                                    ${isPopoverOpen &&
+                                    html`
+                                      <div
+                                        onClick=${(e) => e.stopPropagation()}
+                                        style=${{
+                                          backgroundColor: THEME.card,
+                                          borderColor: THEME.primary,
+                                        }}
+                                        className=${`note-floating-popover absolute ${
+                                          activeNotePopover.alignRight ? 'right-0' : 'left-0'
+                                        } ${
+                                          activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-1.5`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
+                                          <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: THEME.primary }}>
+                                            <${Sparkles} className="w-3.5 h-3.5" />
+                                            <span>ملاحظات وتفاصيل الورقة</span>
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick=${() => setActiveNotePopover(null)}
+                                            className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400"
+                                            title="إغلاق"
+                                          >
+                                            <${X} className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                        ${(it.sheetPron || it.sheetMeaning) &&
+                                        html`
+                                          <div
+                                            style=${{ backgroundColor: THEME.lane }}
+                                            className="text-[11px] text-slate-700 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                          >
+                                            ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
+                                            ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                          </div>
+                                        `}
+                                        ${it.notes &&
+                                        html`<p className="text-xs text-slate-700 leading-relaxed">${it.notes}</p>`}
+                                      </div>
+                                    `}
+                                  </div>
+                                `}
+
+                                <div className="hidden sm:flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick=${() => {
+                                      if (isFlagged) {
+                                        setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                        showToast('تمت الإزالة من بنك الأخطاء');
+                                      } else {
+                                        const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                        if (res.added) {
+                                          setMistakesMap(res.nextMap);
+                                          showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                        }
+                                      }
+                                    }}
+                                    style=${
+                                      isFlagged
+                                        ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                                        : undefined
+                                    }
+                                    className=${`p-1 rounded-lg transition-colors ${
+                                      isFlagged
+                                        ? 'opacity-100'
+                                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
+                                    }`}
+                                    title=${isFlagged ? 'في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء'}
+                                  >
+                                    <${Flag} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => openEditDrawer(it)}
+                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
+                                    title="تعديل"
+                                  >
+                                    <${Pencil} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => handleDeleteItem(it)}
+                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
+                                    title="حذف"
+                                  >
+                                    <${Trash2} className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            ${showAllCardDetails &&
+                            hasExtraDetails &&
+                            isRevealed &&
+                            html`
+                              <div className="mt-2 pt-1.5 border-t border-black/[0.05] text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
+                                ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                ${it.notes && html`<span className="text-slate-700">${it.notes}</span>`}
+                              </div>
+                            `}
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  `
+                : html`
+              <!-- Vocabulary Cards Flex Grid (Balanced 3-4 spacious cards/row, 2 for long sentences) -->
+              <div className="flex flex-wrap gap-3.5">
                 ${filteredItems.map((it) => {
                   const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
@@ -3363,7 +3709,7 @@
                     <div
                       key=${it.index_}
                       style=${{ '--card-basis': cardBasis }}
-                      className=${`vocab-flex-card group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow ${
+                      className=${`vocab-flex-card group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-3.5 flex flex-col justify-between gap-2 hover:shadow-md transition-shadow ${
                         isPopoverOpen ? 'z-30' : 'hover:z-20'
                       }`}
                     >
@@ -3611,6 +3957,7 @@
                   `;
                 })}
               </div>
+                `}
             </main>
           `}
 
@@ -4413,7 +4760,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.14'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.15'})</span>
                   </button>
 
                   <button

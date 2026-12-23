@@ -1,4 +1,4 @@
-const CACHE_NAME = 'german-trainer-v4';
+const CACHE_NAME = 'german-trainer-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   './src/icons.js',
   './src/storage.js',
   './src/sheetSync.js',
+  './src/mistakeBank.js',
   './src/useStickyHeader.js',
   './src/App.js',
   './icons/icon.svg',

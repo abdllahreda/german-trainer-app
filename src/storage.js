@@ -1,6 +1,7 @@
 (function () {
   const DATA_KEY = 'german_trainer_sheet_data_v1';
   const HISTORY_KEY = 'german_trainer_exam_history_v1';
+  const MISTAKES_KEY = 'german_trainer_mistakes_v1';
   const LOCAL_ADDITIONS_KEY = 'german_trainer_local_additions_v1';
   const SYNC_META_KEY = 'german_trainer_sync_meta_v1';
 
@@ -88,12 +89,30 @@
     } catch (e) {}
   }
 
-  function exportBackupJson(dataset, examHistory) {
+  function loadMistakes() {
+    try {
+      const saved = localStorage.getItem(MISTAKES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function saveMistakes(mistakesMap) {
+    try {
+      localStorage.setItem(MISTAKES_KEY, JSON.stringify(mistakesMap || {}));
+    } catch (e) {}
+  }
+
+  function exportBackupJson(dataset, examHistory, mistakesMap) {
     const payload = {
       app: 'german-trainer-app',
       exportedAt: new Date().toISOString(),
       data: dataset,
       examHistory: examHistory || [],
+      mistakes: mistakesMap || {},
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -118,6 +137,8 @@
     resetToSnapshot,
     loadExamHistory,
     saveExamHistory,
+    loadMistakes,
+    saveMistakes,
     exportBackupJson,
   };
 })();

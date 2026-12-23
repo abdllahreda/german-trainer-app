@@ -27,6 +27,9 @@
     Upload,
     RefreshCw,
     ExternalLink,
+    Target,
+    Flag,
+    Play,
   } = window.AppIcons;
 
   const THEME = {
@@ -130,11 +133,11 @@
   }) {
     const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
 
-    const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'summary' | 'phonetics' | 'notes'
+    const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'mistakes' | 'summary' | 'phonetics' | 'notes'
     const [phoneticsSearch, setPhoneticsSearch] = useState('');
     const [phoneticsSection, setPhoneticsSection] = useState('الكل');
     const [notesLesson, setNotesLesson] = useState('الكل');
-    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25'
+    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25' | 'mistakes'
 
     const [quizQuestionType, setQuizQuestionType] = useState('الكل');
     const [quizLessonFilter, setQuizLessonFilter] = useState('الكل');
@@ -148,6 +151,15 @@
     const [quizSeed, setQuizSeed] = useState(1);
     const [examFinished, setExamFinished] = useState(false);
     const [examHistory, setExamHistory] = useState(() => window.AppStorage.loadExamHistory());
+
+    // Mistake Bank state
+    const [mistakesMap, setMistakesMap] = useState(() => window.AppStorage.loadMistakes());
+    const [mistakesSessionKeys, setMistakesSessionKeys] = useState([]);
+    const [lastMistakeEvent, setLastMistakeEvent] = useState(null);
+    const [mistakeStatusFilter, setMistakeStatusFilter] = useState('active'); // 'active' | 'mastered' | 'all'
+    const [mistakeLessonFilter, setMistakeLessonFilter] = useState('الكل');
+    const [mistakeSearch, setMistakeSearch] = useState('');
+    const [mistakeSort, setMistakeSort] = useState('count'); // 'count' | 'recent'
 
     // Summary & Explorer state
     const [searchQuery, setSearchQuery] = useState('');
@@ -178,6 +190,11 @@
     useEffect(() => {
       window.AppStorage.saveExamHistory(examHistory);
     }, [examHistory]);
+
+    // Persist mistakesMap
+    useEffect(() => {
+      window.AppStorage.saveMistakes(mistakesMap);
+    }, [mistakesMap]);
 
     // Close modals/drawers on Escape
     useEffect(() => {
@@ -425,9 +442,87 @@
       });
     }, [linguisticNotes, notesLesson]);
 
+    // Enrich Mistake Bank entries with live Google Sheet item details
+    const {
+      mistakeEntries,
+      activeMistakes,
+      masteredMistakes,
+      activeMistakeKeySet,
+      mistakeLessons,
+      totalWrongCount,
+    } = useMemo(() => {
+      const liveByKey = new Map();
+      for (const it of items) {
+        const k = window.MistakeBank.getItemKey(it);
+        if (k && !liveByKey.has(k)) liveByKey.set(k, it);
+      }
+
+      const entries = Object.values(mistakesMap || {})
+        .filter((rec) => rec && rec.key)
+        .map((rec) => {
+          const live = liveByKey.get(rec.key) || null;
+          return {
+            ...rec,
+            german: live?.german || rec.german,
+            articleKey: live ? live.articleKey : rec.articleKey,
+            articleRaw: live?.articleRaw || rec.articleRaw || '',
+            arabic: live?.arabic || rec.arabic,
+            ipa: live?.ipa || rec.ipa || '',
+            lesson: live?.lesson || rec.lesson || 'عام',
+            category: live?.category || rec.category || 'عام',
+            notes: live?.notes || rec.notes || '',
+            liveItem: live,
+          };
+        });
+
+      const active = entries.filter((e) => !e.mastered);
+      const mastered = entries.filter((e) => e.mastered);
+      const keySet = new Set(active.map((e) => e.key));
+      const lSet = new Set(entries.map((e) => e.lesson).filter(Boolean));
+      const totalWrong = entries.reduce((sum, e) => sum + (e.wrongCount || 0), 0);
+
+      return {
+        mistakeEntries: entries,
+        activeMistakes: active,
+        masteredMistakes: mastered,
+        activeMistakeKeySet: keySet,
+        mistakeLessons: Array.from(lSet),
+        totalWrongCount: totalWrong,
+      };
+    }, [mistakesMap, items]);
+
+    const filteredMistakes = useMemo(() => {
+      const q = mistakeSearch.trim().toLowerCase();
+      const list = mistakeEntries.filter((m) => {
+        if (mistakeStatusFilter === 'active' && m.mastered) return false;
+        if (mistakeStatusFilter === 'mastered' && !m.mastered) return false;
+        if (mistakeLessonFilter !== 'الكل' && m.lesson !== mistakeLessonFilter) return false;
+        if (q) {
+          const hay = `${m.german} ${m.arabic} ${m.ipa} ${m.category} ${m.lesson} ${m.notes}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      return [...list].sort((a, b) => {
+        if (mistakeSort === 'recent') {
+          return String(b.lastWrongAt || '').localeCompare(String(a.lastWrongAt || ''));
+        }
+        if ((b.wrongCount || 0) !== (a.wrongCount || 0)) {
+          return (b.wrongCount || 0) - (a.wrongCount || 0);
+        }
+        return String(b.lastWrongAt || '').localeCompare(String(a.lastWrongAt || ''));
+      });
+    }, [mistakeEntries, mistakeStatusFilter, mistakeLessonFilter, mistakeSearch, mistakeSort]);
+
     // Build quiz pool
     const quizQuestions = useMemo(() => {
+      const sessionKeySet = quizFormat === 'mistakes' ? new Set(mistakesSessionKeys) : null;
       const pool = items.filter((it) => {
+        if (quizFormat === 'mistakes') {
+          if (!sessionKeySet || sessionKeySet.size === 0) return false;
+          if (!sessionKeySet.has(window.MistakeBank.getItemKey(it))) return false;
+        }
         if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) return false;
         if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) return false;
         return true;
@@ -675,10 +770,66 @@
 
       const shuffled = shuffleArray(candidates);
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
-    }, [items, quizFormat, quizQuestionType, quizLessonFilter, quizCategoryFilter, quizSeed]);
+    }, [
+      items,
+      quizFormat,
+      mistakesSessionKeys,
+      quizQuestionType,
+      quizLessonFilter,
+      quizCategoryFilter,
+      quizSeed,
+    ]);
 
     const currentQuestion =
       quizQuestions.length > 0 ? quizQuestions[currentQuestionIndex % quizQuestions.length] : null;
+
+    const recordQuizMistakeOutcome = (question, isCorrect) => {
+      if (!question || !question.item) return;
+      if (isCorrect) {
+        const res = window.MistakeBank.recordCorrect(mistakesMap, question.item);
+        if (res.updated) {
+          setMistakesMap(res.nextMap);
+          setLastMistakeEvent({
+            type: res.justMastered ? 'mastered' : 'progress',
+            correctStreak: res.record.correctStreak,
+          });
+        } else {
+          setLastMistakeEvent(null);
+        }
+      } else {
+        const res = window.MistakeBank.recordWrong(mistakesMap, question.item, question.type);
+        if (res.record) {
+          setMistakesMap(res.nextMap);
+          setLastMistakeEvent({
+            type: 'added',
+            wrongCount: res.record.wrongCount,
+          });
+        }
+      }
+    };
+
+    const startMistakesQuiz = (specificKeys = null) => {
+      const keys =
+        Array.isArray(specificKeys) && specificKeys.length > 0
+          ? specificKeys
+          : activeMistakes.map((m) => m.key);
+      setMistakesSessionKeys(keys);
+      setQuizFormat('mistakes');
+      setQuizLessonFilter('الكل');
+      setQuizCategoryFilter('الكل');
+      setQuizQuestionType('الكل');
+      setSelectedAnswer(null);
+      setTfFollowUpActive(false);
+      setTfFollowUpAnswer(null);
+      setBuiltTokens([]);
+      setLastMistakeEvent(null);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+      setActiveTab('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     const handleSelectOption = (opt) => {
       if (selectedAnswer !== null || tfFollowUpActive || !currentQuestion) return;
@@ -694,6 +845,7 @@
       }
       setSelectedAnswer(opt);
       const isCorrect = opt === currentQuestion.correctAnswer;
+      recordQuizMistakeOutcome(currentQuestion, isCorrect);
       setQuizStats((prev) => ({
         correct: prev.correct + (isCorrect ? 1 : 0),
         total: prev.total + 1,
@@ -706,6 +858,7 @@
       setTfFollowUpAnswer(opt);
       setSelectedAnswer('خطأ');
       const isCorrect = opt === currentQuestion.trueMeaning;
+      recordQuizMistakeOutcome(currentQuestion, isCorrect);
       setQuizStats((prev) => ({
         correct: prev.correct + (isCorrect ? 1 : 0),
         total: prev.total + 1,
@@ -729,6 +882,7 @@
       const userSentence = builtTokens.map((t) => t.text).join(' ');
       const isCorrect = userSentence.toLowerCase() === currentQuestion.correctSentence.toLowerCase();
       setSelectedAnswer(userSentence);
+      recordQuizMistakeOutcome(currentQuestion, isCorrect);
       setQuizStats((prev) => ({
         correct: prev.correct + (isCorrect ? 1 : 0),
         total: prev.total + 1,
@@ -760,20 +914,26 @@
         setTfFollowUpActive(false);
         setTfFollowUpAnswer(null);
         setBuiltTokens([]);
+        setLastMistakeEvent(null);
         return;
       }
       setSelectedAnswer(null);
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
+      setLastMistakeEvent(null);
       setCurrentQuestionIndex((prev) => prev + 1);
     };
 
     const handleResetQuiz = () => {
+      if (quizFormat === 'mistakes') {
+        setMistakesSessionKeys(activeMistakes.map((m) => m.key));
+      }
       setSelectedAnswer(null);
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
+      setLastMistakeEvent(null);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
       setExamFinished(false);
@@ -883,6 +1043,9 @@
             onImportBackup(parsed.data, Array.isArray(parsed.examHistory) ? parsed.examHistory : null);
             if (Array.isArray(parsed.examHistory)) {
               setExamHistory(parsed.examHistory);
+            }
+            if (parsed.mistakes && typeof parsed.mistakes === 'object' && !Array.isArray(parsed.mistakes)) {
+              setMistakesMap(parsed.mistakes);
             }
           } else {
             throw new Error('Invalid format');
@@ -1097,6 +1260,7 @@
 
     const tabs = [
       { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
+      { id: 'mistakes', label: 'بنك الأخطاء', Icon: Target, badge: activeMistakes.length },
       { id: 'summary', label: 'التلخيص والمراجعة', Icon: Layers },
       { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
       { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
@@ -1135,10 +1299,10 @@
           <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-3 sm:py-4">
             <header
               data-canvas-id="header-bar"
-              className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3"
+              className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-3"
             >
-              <div className="flex items-center justify-between gap-2 shrink-0">
-                <div data-canvas-id="header-title-group" className="flex flex-col gap-0.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div data-canvas-id="header-title-group" className="flex flex-col gap-0.5 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span
                       style=${{ color: THEME.primary }}
@@ -1153,25 +1317,26 @@
                   </div>
                   <h1
                     style=${{ fontFamily: THEME.fontHeading }}
-                    className="text-lg sm:text-2xl font-bold tracking-tight whitespace-nowrap"
+                    className="text-base sm:text-2xl font-bold tracking-tight truncate"
                   >
                     مدرب اللغة الألمانية التفاعلي
                   </h1>
                 </div>
 
-                <!-- Compact actions beside title on < xl screens -->
-                <div className="flex xl:hidden items-center gap-1.5 shrink-0">
+                <!-- Compact actions beside title on < 2xl screens -->
+                <div className="flex 2xl:hidden items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick=${() => onSyncNow(false)}
                     disabled=${syncState.status === 'syncing'}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                    className="relative p-2 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-60"
+                    className="relative flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
                     title="تحديث من Google Sheet"
                   >
                     <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
                     ${syncState.status === 'synced' &&
-                    html`<span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />`}
+                    html`<span className="absolute top-1 right-1 sm:static w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white sm:ring-0" />`}
                   </button>
                   <button
                     type="button"
@@ -1186,22 +1351,23 @@
                     type="button"
                     onClick=${openAddDrawer}
                     style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold shadow-sm"
+                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm whitespace-nowrap"
                   >
                     <${Plus} className="w-4 h-4" />
-                    <span>إضافة</span>
+                    <span className="sm:hidden">إضافة</span>
+                    <span className="hidden sm:inline">إضافة كلمة</span>
                   </button>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between xl:justify-end gap-2.5 min-w-0">
+              <div className="flex items-center justify-between 2xl:justify-end gap-2.5 min-w-0">
                 <!-- Segmented View Switcher (Compact horizontally scrollable pill strip on mobile) -->
                 <div
                   data-canvas-id="view-switcher"
-                  className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full xl:w-fit"
+                  className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full sm:w-fit"
                 >
                   ${tabs.map(
-                    ({ id, label, Icon }) => html`
+                    ({ id, label, Icon, badge }) => html`
                       <button
                         key=${id}
                         type="button"
@@ -1218,25 +1384,38 @@
                       >
                         <${Icon} className="w-4 h-4 shrink-0" />
                         <span>${label}</span>
+                        ${badge > 0 &&
+                        html`
+                          <span
+                            style=${
+                              activeTab === id
+                                ? { backgroundColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }
+                                : { backgroundColor: THEME.accent, color: '#FFFFFF' }
+                            }
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                          >
+                            ${badge}
+                          </span>
+                        `}
                       </button>
                     `
                   )}
                 </div>
 
-                <!-- Desktop Actions (xl+) -->
-                <div className="hidden xl:flex items-center gap-2 shrink-0">
+                <!-- Ultra-wide Desktop Actions (2xl+) -->
+                <div className="hidden 2xl:flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick=${() => onSyncNow(false)}
                     disabled=${syncState.status === 'syncing'}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                    className="relative flex items-center gap-1.5 p-2.5 2xl:px-3 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
+                    className="relative flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
                     title="تحديث تلقائي من Google Sheet"
                   >
                     <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
-                    <span className="hidden 2xl:inline">${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
+                    <span>${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
                     ${syncState.status === 'synced' &&
-                    html`<span className="absolute top-1.5 right-1.5 2xl:static w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white 2xl:ring-0" />`}
+                    html`<span className="w-2 h-2 rounded-full bg-emerald-500" />`}
                   </button>
                   <button
                     type="button"
@@ -1280,29 +1459,51 @@
                     ${[
                       { id: 'all', label: 'اختبار شامل' },
                       { id: 'exam25', label: 'امتحان 25 سؤال' },
+                      { id: 'mistakes', label: 'اختبار أخطائي', count: activeMistakes.length },
                     ].map(
                       (m) => html`
                         <button
                           key=${m.id}
                           type="button"
                           onClick=${() => {
+                            if (m.id === 'mistakes') {
+                              setMistakesSessionKeys(activeMistakes.map((x) => x.key));
+                            }
                             setQuizFormat(m.id);
                             setSelectedAnswer(null);
                             setTfFollowUpActive(false);
                             setTfFollowUpAnswer(null);
                             setBuiltTokens([]);
+                            setLastMistakeEvent(null);
                             setCurrentQuestionIndex(0);
                             setQuizStats({ correct: 0, total: 0, streak: 0 });
                             setExamFinished(false);
+                            setQuizSeed((s) => s + 1);
                           }}
                           style=${
                             quizFormat === m.id
-                              ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                              ? {
+                                  backgroundColor: m.id === 'mistakes' ? THEME.accent : THEME.primary,
+                                  color: '#FFFFFF',
+                                }
                               : { backgroundColor: THEME.lane, color: THEME.fg }
                           }
-                          className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                         >
                           <span>${m.label}</span>
+                          ${typeof m.count === 'number' &&
+                          html`
+                            <span
+                              style=${
+                                quizFormat === m.id
+                                  ? { backgroundColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }
+                                  : { backgroundColor: m.count > 0 ? THEME.accent : '#94A3B8', color: '#FFFFFF' }
+                              }
+                              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                            >
+                              ${m.count}
+                            </span>
+                          `}
                         </button>
                       `
                     )}
@@ -1790,7 +1991,7 @@
                             }}
                             className="mt-6 p-4 sm:p-5 rounded-2xl border border-black/[0.08] space-y-3"
                           >
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
                                 ${isQuestionCorrect
                                   ? html`<${CheckCircle2} className="w-5 h-5 shrink-0" />`
@@ -1809,6 +2010,26 @@
                                       }`}
                                 </span>
                               </div>
+
+                              ${lastMistakeEvent &&
+                              html`
+                                <span
+                                  style=${
+                                    lastMistakeEvent.type === 'mastered'
+                                      ? { backgroundColor: '#166534', color: '#FFFFFF' }
+                                      : lastMistakeEvent.type === 'progress'
+                                      ? { backgroundColor: '#FFFFFF', color: '#166534' }
+                                      : { backgroundColor: 'rgba(153, 27, 27, 0.14)', color: '#991B1B' }
+                                  }
+                                  className="px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"
+                                >
+                                  ${lastMistakeEvent.type === 'mastered'
+                                    ? '🎉 تم إتقان الكلمة وتخرجت من بنك الأخطاء!'
+                                    : lastMistakeEvent.type === 'progress'
+                                    ? `✓ تقدم الإتقان: ${lastMistakeEvent.correctStreak}/${window.MistakeBank.MASTERY_STREAK_REQUIRED}`
+                                    : `📌 أُضيفت لبنك الأخطاء (${lastMistakeEvent.wrongCount})`}
+                                </span>
+                              `}
                             </div>
 
                             <div className="bg-white/90 text-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2 text-sm">
@@ -1899,6 +2120,31 @@
                         `}
                       </div>
                     `
+                  : quizFormat === 'mistakes'
+                  ? html`
+                      <div className="bg-white p-8 sm:p-10 rounded-2xl text-center border border-black/[0.08] w-full max-w-4xl flex-1 space-y-4">
+                        <div
+                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                          className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+                        >
+                          <${CheckCircle2} className="w-7 h-7" />
+                        </div>
+                        <h3 className="text-lg font-bold text-slate-900">
+                          لا توجد أخطاء نشطة للاختبار حالياً!
+                        </h3>
+                        <p className="text-sm text-slate-600 max-w-md mx-auto">
+                          أي سؤال تغلط فيه في الاختبار الشامل أو امتحان 25 سؤال (أو أي كلمة تضع عليها علامة 🚩 من التلخيص) هتظهر هنا تلقائياً لمراجعتها وإتقانها.
+                        </p>
+                        <button
+                          type="button"
+                          onClick=${() => setQuizFormat('all')}
+                          style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                          className="px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                        >
+                          ابدأ الاختبار الشامل
+                        </button>
+                      </div>
+                    `
                   : html`
                       <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08] w-full max-w-4xl flex-1">
                         <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
@@ -1908,6 +2154,362 @@
                       </div>
                     `}
               </div>
+            </main>
+          `}
+
+          <!-- SECTION 1B: MISTAKE BANK & SMART REVIEW -->
+          ${activeTab === 'mistakes' &&
+          html`
+            <main data-canvas-id="mistakes-section" className="space-y-4 sm:space-y-5">
+              <!-- Compact KPI & Action Banner -->
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 flex items-center justify-between shadow-xs">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-500">تحتاج مراجعة الآن</div>
+                    <div className="text-2xl font-bold font-mono mt-0.5" style=${{ color: THEME.accent }}>
+                      ${activeMistakes.length}
+                    </div>
+                  </div>
+                  <div
+                    style=${{ backgroundColor: '#FCE7F3', color: THEME.accent }}
+                    className="w-10 h-10 rounded-xl flex items-center justify-center"
+                  >
+                    <${Target} className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 flex items-center justify-between shadow-xs">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-500">كلمات تم إتقانها (2/2)</div>
+                    <div className="text-2xl font-bold font-mono mt-0.5" style=${{ color: THEME.primary }}>
+                      ${masteredMistakes.length}
+                    </div>
+                  </div>
+                  <div
+                    style=${{ backgroundColor: THEME.status.success.bg, color: THEME.status.success.fg }}
+                    className="w-10 h-10 rounded-xl flex items-center justify-center"
+                  >
+                    <${CheckCircle2} className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div
+                  style=${{ backgroundColor: THEME.lane }}
+                  className="rounded-2xl border border-teal-200/70 p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-teal-950">جاهز تتقن أخطاءك؟</div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      جاوب صح مرتين متتاليتين لتتخرج الكلمة
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled=${activeMistakes.length === 0}
+                    onClick=${() => startMistakesQuiz()}
+                    style=${{ backgroundColor: THEME.accent, color: '#FFFFFF' }}
+                    className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:opacity-95 disabled:opacity-40 whitespace-nowrap shrink-0"
+                  >
+                    <${Play} className="w-3.5 h-3.5" />
+                    <span>اختبار أخطائي</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Layer 2: Controlling Filter Bar -->
+              <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
+                <div className="flt-stick-inner flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
+                  <div className="mobile-pill-strip">
+                    ${[
+                      { id: 'active', label: `تحتاج مراجعة (${activeMistakes.length})` },
+                      { id: 'mastered', label: `تم إتقانها (${masteredMistakes.length})` },
+                      { id: 'all', label: `الكل (${mistakeEntries.length})` },
+                    ].map(
+                      (p) => html`
+                        <button
+                          key=${p.id}
+                          type="button"
+                          onClick=${() => setMistakeStatusFilter(p.id)}
+                          style=${
+                            mistakeStatusFilter === p.id
+                              ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                              : { backgroundColor: THEME.lane, color: THEME.fg }
+                          }
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          <span>${p.label}</span>
+                        </button>
+                      `
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 sm:justify-end min-w-0">
+                    <div className="relative flex-1 sm:max-w-[220px] min-w-0">
+                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value=${mistakeSearch}
+                        onChange=${(e) => setMistakeSearch(e.target.value)}
+                        placeholder="ابحث في أخطائك..."
+                        className="w-full pr-9 pl-3 py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+
+                    <div className="flt-controls-row flex items-center gap-2">
+                      <select
+                        value=${mistakeLessonFilter}
+                        onChange=${(e) => setMistakeLessonFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                      >
+                        <option value="الكل">كل الدروس</option>
+                        ${mistakeLessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                      </select>
+
+                      <select
+                        value=${mistakeSort}
+                        onChange=${(e) => setMistakeSort(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                      >
+                        <option value="count">الأكثر تكراراً للخطأ</option>
+                        <option value="recent">الأحدث خطأً</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Layer 1: Reading Context Strip -->
+              <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-teal-950">
+                <div className="truncate">
+                  <span>
+                    بنك الأخطاء • ${mistakeStatusFilter === 'active'
+                      ? 'تحتاج مراجعة'
+                      : mistakeStatusFilter === 'mastered'
+                      ? 'تم إتقانها'
+                      : 'الكل'}
+                    ${mistakeLessonFilter !== 'الكل' ? ` • ${mistakeLessonFilter}` : ''}
+                  </span>
+                  <span className="mx-1.5 opacity-40">|</span>
+                  <span style=${{ color: THEME.primary }}>${filteredMistakes.length} كلمة</span>
+                </div>
+                ${masteredMistakes.length > 0 &&
+                html`
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      setMistakesMap((prev) => window.MistakeBank.clearMastered(prev));
+                      showToast('تم مسح الكلمات المتقنة من القائمة');
+                    }}
+                    className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    مسح المتقنة (${masteredMistakes.length})
+                  </button>
+                `}
+              </div>
+
+              <!-- Mistake Cards or Empty State -->
+              ${filteredMistakes.length === 0
+                ? html`
+                    <div className="bg-white p-8 sm:p-12 rounded-2xl text-center border border-black/[0.08] space-y-3">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+                      >
+                        <${Target} className="w-7 h-7" />
+                      </div>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        ${mistakeEntries.length === 0
+                          ? 'بنك الأخطاء فارغ حالياً — بداية ممتازة!'
+                          : mistakeStatusFilter === 'active'
+                          ? 'أحسنت! أتقنت كل أخطاءك النشطة 🎉'
+                          : 'لا توجد كلمات مطابقة لهذا الفلتر'}
+                      </h3>
+                      <p className="text-sm text-slate-600 max-w-md mx-auto">
+                        ${mistakeEntries.length === 0
+                          ? 'أي سؤال تجاوب عليه خطأ في الاختبارات هيتسجل هنا تلقائياً، وتقدر كمان تضيف أي كلمة صعبة من تبويب "التلخيص والمراجعة" بضغطة على أيقونة العلم 🚩.'
+                          : 'واصل التدريب في الاختبارات التفاعلية أو راجع الكلمات المتقنة.'}
+                      </p>
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick=${() => {
+                            setQuizFormat('all');
+                            setActiveTab('quiz');
+                          }}
+                          style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                          className="px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                        >
+                          الانتقال للاختبارات التفاعلية
+                        </button>
+                      </div>
+                    </div>
+                  `
+                : html`
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      ${filteredMistakes.map((m) => {
+                        const artStyle = getArticleStyle(m.articleKey);
+                        const req = window.MistakeBank.MASTERY_STREAK_REQUIRED;
+                        const progress = Math.min(req, m.correctStreak || 0);
+                        return html`
+                          <div
+                            key=${m.key}
+                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  style=${
+                                    m.mastered
+                                      ? { backgroundColor: THEME.status.success.bg, color: THEME.status.success.fg }
+                                      : { backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }
+                                  }
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                >
+                                  ${m.mastered ? '✓ تم إتقانها' : `أخطأت فيها ${m.wrongCount} ${m.wrongCount === 1 ? 'مرة' : 'مرات'}`}
+                                </span>
+
+                                <!-- Mastery 2-step dots -->
+                                <div className="flex items-center gap-1" title=${`إتقان: ${progress} من ${req}`}>
+                                  ${Array.from({ length: req }).map(
+                                    (_, i) => html`
+                                      <span
+                                        key=${i}
+                                        style=${{
+                                          backgroundColor: i < progress ? THEME.primary : '#E2E8F0',
+                                        }}
+                                        className="w-2.5 h-2.5 rounded-full transition-colors"
+                                      />
+                                    `
+                                  )}
+                                  <span className="text-[11px] font-mono text-slate-500 mr-1">
+                                    ${progress}/${req}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div dir="ltr" className="flex items-center justify-between gap-2 pt-0.5">
+                                <div className="text-xl font-bold text-slate-900">
+                                  ${m.articleKey &&
+                                  html`
+                                    <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
+                                      ${m.articleKey}
+                                    </span>
+                                  `}
+                                  ${m.german}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick=${() =>
+                                    speakGerman(`${m.articleKey ? `${m.articleKey} ` : ''}${m.german}`)
+                                  }
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                  className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
+                                  title="استماع للنطق بالألمانية"
+                                >
+                                  <${Volume2} className="w-4 h-4" />
+                                </button>
+                              </div>
+
+                              <div className="text-base font-bold text-teal-800">${m.arabic}</div>
+
+                              ${m.ipa &&
+                              html`
+                                <div
+                                  dir="rtl"
+                                  className="text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1.5 rounded-lg"
+                                >
+                                  ${renderPhoneticText(m.ipa)}
+                                </div>
+                              `}
+
+                              ${Array.isArray(m.wrongTypes) &&
+                              m.wrongTypes.length > 0 &&
+                              html`
+                                <div className="flex flex-wrap gap-1.5">
+                                  ${m.wrongTypes.map(
+                                    (t) => html`
+                                      <span
+                                        key=${t}
+                                        style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                        className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                                      >
+                                        ${window.MistakeBank.QUESTION_TYPE_LABELS[t] || t}
+                                      </span>
+                                    `
+                                  )}
+                                </div>
+                              `}
+
+                              ${m.notes &&
+                              html`
+                                <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
+                                  ${m.notes}
+                                </p>
+                              `}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-black/[0.06]">
+                              <span className="text-[11px] text-slate-400 truncate">${m.lesson}</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                ${!m.mastered &&
+                                m.liveItem &&
+                                html`
+                                  <button
+                                    type="button"
+                                    onClick=${() => startMistakesQuiz([m.key])}
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold hover:bg-teal-100 transition-colors"
+                                  >
+                                    اختبرني
+                                  </button>
+                                `}
+                                ${m.mastered
+                                  ? html`
+                                      <button
+                                        type="button"
+                                        onClick=${() => {
+                                          setMistakesMap((prev) => window.MistakeBank.reopenMistake(prev, m.key));
+                                          showToast('أُعيدت الكلمة للمراجعة');
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
+                                      >
+                                        إعادة للمراجعة
+                                      </button>
+                                    `
+                                  : html`
+                                      <button
+                                        type="button"
+                                        onClick=${() => {
+                                          setMistakesMap((prev) => window.MistakeBank.markMastered(prev, m.key));
+                                          showToast('تم تعليم الكلمة كمتقنة ✓');
+                                        }}
+                                        style=${{
+                                          backgroundColor: THEME.status.success.bg,
+                                          color: THEME.status.success.fg,
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold hover:opacity-90"
+                                      >
+                                        أتقنتها ✓
+                                      </button>
+                                    `}
+                                <button
+                                  type="button"
+                                  onClick=${() => {
+                                    setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, m.key));
+                                    showToast('تمت الإزالة من بنك الأخطاء');
+                                  }}
+                                  className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
+                                  title="حذف من بنك الأخطاء"
+                                >
+                                  <${Trash2} className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  `}
             </main>
           `}
 
@@ -2130,23 +2732,59 @@
 
                       <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-xs text-slate-400">
                         <span>${it.lesson}</span>
-                        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick=${() => openEditDrawer(it)}
-                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
-                            title="تعديل"
-                          >
-                            <${Pencil} className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick=${() => handleDeleteItem(it)}
-                            className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
-                            title="حذف"
-                          >
-                            <${Trash2} className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex items-center gap-1">
+                          ${(() => {
+                            const mKey = window.MistakeBank.getItemKey(it);
+                            const isFlagged = activeMistakeKeySet.has(mKey);
+                            return html`
+                              <button
+                                type="button"
+                                onClick=${() => {
+                                  if (isFlagged) {
+                                    setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                    showToast('تمت الإزالة من بنك الأخطاء');
+                                  } else {
+                                    const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                    if (res.added) {
+                                      setMistakesMap(res.nextMap);
+                                      showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                    }
+                                  }
+                                }}
+                                style=${
+                                  isFlagged
+                                    ? { backgroundColor: '#FCE7F3', color: THEME.accent }
+                                    : undefined
+                                }
+                                className=${`p-1.5 rounded-lg transition-colors ${
+                                  isFlagged
+                                    ? 'opacity-100'
+                                    : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-pink-50 text-slate-500 hover:text-pink-700'
+                                }`}
+                                title=${isFlagged ? 'موجودة في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء للمراجعة'}
+                              >
+                                <${Flag} className="w-3.5 h-3.5" />
+                              </button>
+                            `;
+                          })()}
+                          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick=${() => openEditDrawer(it)}
+                              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                              title="تعديل"
+                            >
+                              <${Pencil} className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick=${() => handleDeleteItem(it)}
+                              className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
+                              title="حذف"
+                            >
+                              <${Trash2} className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -2646,14 +3284,16 @@
                   <div><strong>المفردات والجمل:</strong> ${items.length}</div>
                   <div><strong>الحروف الصوتية:</strong> ${phoneticsItems.length}</div>
                   <div><strong>الفوائد اللغوية:</strong> ${linguisticNotes.length}</div>
+                  <div><strong>بنك الأخطاء (نشط):</strong> ${activeMistakes.length}</div>
                   <div><strong>سجل الامتحانات:</strong> ${examHistory.length}</div>
+                  <div><strong>إجمالي الأخطاء المسجلة:</strong> ${totalWrongCount}</div>
                 </div>
 
                 <div className="space-y-2">
                   <button
                     type="button"
                     onClick=${() => {
-                      window.AppStorage.exportBackupJson(data, examHistory);
+                      window.AppStorage.exportBackupJson(data, examHistory, mistakesMap);
                       showToast('تم تنزيل النسخة الاحتياطية (JSON)');
                     }}
                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}

@@ -152,5 +152,17 @@
       ['path', { d: 'M10 14 21 3' }],
       ['path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }],
     ]),
+    Target: makeIcon([
+      ['circle', { cx: 12, cy: 12, r: 10 }],
+      ['circle', { cx: 12, cy: 12, r: 6 }],
+      ['circle', { cx: 12, cy: 12, r: 2 }],
+    ]),
+    Flag: makeIcon([
+      ['path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' }],
+      ['line', { x1: 4, x2: 4, y1: 22, y2: 15 }],
+    ]),
+    Play: makeIcon([
+      ['polygon', { points: '6 3 20 12 6 21 6 3' }],
+    ]),
   };
 })();

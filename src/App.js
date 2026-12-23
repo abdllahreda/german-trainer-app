@@ -321,7 +321,7 @@
     const [flashcardMode, setFlashcardMode] = useState(false);
     const [revealedCards, setRevealedCards] = useState({});
     const [showAllCardDetails, setShowAllCardDetails] = useState(false);
-    const [expandedDetails, setExpandedDetails] = useState({});
+    const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, pinned }
 
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1329,9 +1329,20 @@
       setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
     };
 
-    const toggleCardDetails = (idx) => {
-      setExpandedDetails((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    const computePopoverFlipUp = (el) => {
+      if (!el || typeof window === 'undefined') return false;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      return vh - rect.bottom < 190;
     };
+
+    // Close pinned note popover when clicking anywhere outside
+    useEffect(() => {
+      if (!activeNotePopover || !activeNotePopover.pinned) return;
+      const onDocClick = () => setActiveNotePopover(null);
+      document.addEventListener('click', onDocClick);
+      return () => document.removeEventListener('click', onDocClick);
+    }, [activeNotePopover]);
 
     const handleImportFile = (e) => {
       const file = e.target.files && e.target.files[0];
@@ -3191,7 +3202,7 @@
                       type="button"
                       onClick=${() => {
                         setShowAllCardDetails(!showAllCardDetails);
-                        setExpandedDetails({});
+                        setActiveNotePopover(null);
                       }}
                       style=${
                         showAllCardDetails
@@ -3263,7 +3274,7 @@
                       type="button"
                       onClick=${() => {
                         setShowAllCardDetails(!showAllCardDetails);
-                        setExpandedDetails({});
+                        setActiveNotePopover(null);
                       }}
                       style=${
                         showAllCardDetails
@@ -3333,14 +3344,16 @@
                   const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
                   const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning);
-                  const detailsVisible = showAllCardDetails || !!expandedDetails[it.index_];
+                  const isPopoverOpen = !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                   const mKey = window.MistakeBank.getItemKey(it);
                   const isFlagged = activeMistakeKeySet.has(mKey);
 
                   return html`
                     <div
                       key=${it.index_}
-                      className="group bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow"
+                      className=${`group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow ${
+                        isPopoverOpen ? 'z-30' : 'hover:z-20'
+                      }`}
                     >
                       <!-- Compact Top Meta + Inline Actions Row (eliminates bulky separate footer) -->
                       <div className="flex items-center justify-between gap-1.5 min-w-0">
@@ -3450,14 +3463,92 @@
                                 ${hasExtraDetails &&
                                 !showAllCardDetails &&
                                 html`
-                                  <button
-                                    type="button"
-                                    onClick=${() => toggleCardDetails(it.index_)}
-                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                    className="text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
+                                  <div
+                                    className="relative shrink-0"
+                                    onMouseEnter=${(e) => {
+                                      const flipUp = computePopoverFlipUp(e.currentTarget);
+                                      setActiveNotePopover((prev) =>
+                                        prev && prev.idx === it.index_ && prev.pinned
+                                          ? prev
+                                          : { idx: it.index_, flipUp, pinned: false }
+                                      );
+                                    }}
+                                    onMouseLeave=${() => {
+                                      setActiveNotePopover((prev) =>
+                                        prev && prev.idx === it.index_ && !prev.pinned ? null : prev
+                                      );
+                                    }}
                                   >
-                                    ${detailsVisible ? 'إخفاء ▲' : 'ملاحظة ▾'}
-                                  </button>
+                                    <button
+                                      type="button"
+                                      onClick=${(e) => {
+                                        e.stopPropagation();
+                                        const flipUp = computePopoverFlipUp(e.currentTarget);
+                                        setActiveNotePopover((prev) =>
+                                          prev && prev.idx === it.index_ && prev.pinned
+                                            ? null
+                                            : { idx: it.index_, flipUp, pinned: true }
+                                        );
+                                      }}
+                                      style=${
+                                        isPopoverOpen
+                                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                          : { backgroundColor: THEME.lane, color: THEME.primary }
+                                      }
+                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap"
+                                      title="مرّر الماوس أو اضغط لعرض الملاحظات"
+                                    >
+                                      <${Sparkles} className="w-3 h-3" />
+                                      <span>ملاحظة</span>
+                                    </button>
+
+                                    ${isPopoverOpen &&
+                                    html`
+                                      <div
+                                        onClick=${(e) => e.stopPropagation()}
+                                        style=${{
+                                          backgroundColor: THEME.card,
+                                          borderColor: THEME.primary,
+                                        }}
+                                        className=${`note-floating-popover absolute left-0 ${
+                                          activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-1.5`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
+                                          <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: THEME.primary }}>
+                                            <${Sparkles} className="w-3.5 h-3.5" />
+                                            <span>ملاحظات وتفاصيل الورقة</span>
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick=${() => setActiveNotePopover(null)}
+                                            className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400"
+                                            title="إغلاق"
+                                          >
+                                            <${X} className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+
+                                        ${(it.sheetPron || it.sheetMeaning) &&
+                                        html`
+                                          <div
+                                            style=${{ backgroundColor: THEME.lane }}
+                                            className="text-[11px] text-slate-700 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                          >
+                                            ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
+                                            ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                          </div>
+                                        `}
+
+                                        ${it.notes &&
+                                        html`
+                                          <p className="text-xs text-slate-700 leading-relaxed">
+                                            ${it.notes}
+                                          </p>
+                                        `}
+                                      </div>
+                                    `}
+                                  </div>
                                 `}
                               </div>
 
@@ -3471,7 +3562,7 @@
                                 </div>
                               `}
 
-                              ${detailsVisible &&
+                              ${showAllCardDetails &&
                               hasExtraDetails &&
                               html`
                                 <div className="space-y-1 pt-0.5">
@@ -4308,7 +4399,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.12'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.13'})</span>
                   </button>
 
                   <button

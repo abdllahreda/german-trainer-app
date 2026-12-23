@@ -272,7 +272,8 @@
     const [phoneticsSearch, setPhoneticsSearch] = useState('');
     const [phoneticsSection, setPhoneticsSection] = useState('الكل');
     const [notesLesson, setNotesLesson] = useState('الكل');
-    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25' | 'mistakes'
+    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25' | 'mistakes' | 'phonetics_rules'
+    const [phoneticsQuizScope, setPhoneticsQuizScope] = useState('all'); // 'all' | 'phonetics' | 'notes'
 
     const [quizQuestionType, setQuizQuestionType] = useState('الكل');
     const [quizLessonFilter, setQuizLessonFilter] = useState('الكل');
@@ -663,6 +664,17 @@
 
     // Build quiz pool
     const quizQuestions = useMemo(() => {
+      if (quizFormat === 'phonetics_rules') {
+        return window.PhoneticsQuiz
+          ? window.PhoneticsQuiz.buildPhoneticsAndRulesQuestions(
+              phoneticsItems,
+              linguisticNotes,
+              phoneticsQuizScope,
+              quizSeed
+            )
+          : [];
+      }
+
       const sessionKeySet = quizFormat === 'mistakes' ? new Set(mistakesSessionKeys) : null;
       const pool = items.filter((it) => {
         if (quizFormat === 'mistakes') {
@@ -939,7 +951,10 @@
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
     }, [
       items,
+      phoneticsItems,
+      linguisticNotes,
       quizFormat,
+      phoneticsQuizScope,
       mistakesSessionKeys,
       quizQuestionType,
       quizLessonFilter,
@@ -957,10 +972,14 @@
     }, [currentQuestion ? currentQuestion.id : null]);
 
     const recordQuizMistakeOutcome = (question, isCorrect) => {
-      if (!question || !question.item) return;
-      const itemKey = window.MistakeBank.getItemKey(question.item);
+      if (!question) return;
+      const itemKey = question.item ? window.MistakeBank.getItemKey(question.item) : null;
       if (window.ProgressTracker) {
         setProgress((prev) => window.ProgressTracker.recordAnswer(prev, itemKey, isCorrect));
+      }
+      if (!question.item) {
+        setLastMistakeEvent(null);
+        return;
       }
       if (isCorrect) {
         const res = window.MistakeBank.recordCorrect(mistakesMap, question.item);
@@ -1614,6 +1633,22 @@
       };
     }, [progress, items, lessons, activeMistakeKeySet, examHistory]);
 
+    const startPhoneticsQuiz = (scope = 'all') => {
+      setPhoneticsQuizScope(scope);
+      setQuizFormat('phonetics_rules');
+      setSelectedAnswer(null);
+      setTfFollowUpActive(false);
+      setTfFollowUpAnswer(null);
+      setBuiltTokens([]);
+      setLastMistakeEvent(null);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+      setActiveTab('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
     const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل' }) => {
       setQuizFormat('all');
       setQuizLessonFilter(lesson);
@@ -1866,6 +1901,7 @@
                       { id: 'all', label: 'اختبار شامل' },
                       { id: 'exam25', label: 'امتحان 25 سؤال' },
                       { id: 'mistakes', label: 'اختبار أخطائي', count: activeMistakes.length },
+                      { id: 'phonetics_rules', label: 'الصوتيات والقواعد' },
                     ].map(
                       (m) => html`
                         <button
@@ -1915,6 +1951,40 @@
                     )}
                   </div>
 
+                  ${quizFormat === 'phonetics_rules'
+                    ? html`
+                        <div className="mobile-pill-strip">
+                          ${[
+                            { id: 'all', label: 'صوتيات + قواعد' },
+                            { id: 'phonetics', label: `الحروف الصوتية (${phoneticsItems.length})` },
+                            { id: 'notes', label: `الفوائد اللغوية (${linguisticNotes.length})` },
+                          ].map(
+                            (sc) => html`
+                              <button
+                                key=${sc.id}
+                                type="button"
+                                onClick=${() => {
+                                  setPhoneticsQuizScope(sc.id);
+                                  setSelectedAnswer(null);
+                                  setLastMistakeEvent(null);
+                                  setCurrentQuestionIndex(0);
+                                  setQuizStats({ correct: 0, total: 0, streak: 0 });
+                                  setQuizSeed((s) => s + 1);
+                                }}
+                                style=${
+                                  phoneticsQuizScope === sc.id
+                                    ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                    : { backgroundColor: THEME.lane, color: THEME.fg }
+                                }
+                                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                              >
+                                ${sc.label}
+                              </button>
+                            `
+                          )}
+                        </div>
+                      `
+                    : html`
                   <div className="flt-controls-row flex flex-wrap items-center gap-2">
                     <select
                       value=${quizLessonFilter}
@@ -1976,6 +2046,7 @@
                       )}
                     </select>
                   </div>
+                    `}
                 </div>
               </div>
 
@@ -2085,7 +2156,9 @@
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                             className="px-3 py-1 rounded-full text-xs font-bold"
                           >
-                            ${currentQuestion.item.lesson} • ${currentQuestion.item.category}
+                            ${currentQuestion.item
+                              ? `${currentQuestion.item.lesson} • ${currentQuestion.item.category}`
+                              : currentQuestion.badge}
                           </span>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-mono text-slate-500">
@@ -2189,6 +2262,48 @@
                                   `}
                                 </div>
                               `
+                            : !currentQuestion.item
+                            ? html`
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-center gap-3 flex-wrap">
+                                    <div
+                                      dir=${currentQuestion.targetDir || 'rtl'}
+                                      className=${`${
+                                        currentQuestion.targetSmall
+                                          ? 'text-base sm:text-xl leading-relaxed'
+                                          : 'text-2xl sm:text-4xl'
+                                      } font-bold tracking-tight text-slate-900`}
+                                    >
+                                      ${renderPhoneticText(currentQuestion.target)}
+                                    </div>
+                                    ${currentQuestion.speakText &&
+                                    (!currentQuestion.hideSpeakBeforeAnswer || selectedAnswer !== null) &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(currentQuestion.speakText)}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                        title="استماع للنطق بالألمانية"
+                                      >
+                                        <${Volume2} className="w-5 h-5" />
+                                      </button>
+                                    `}
+                                  </div>
+                                  ${currentQuestion.hintBox &&
+                                  html`
+                                    <div
+                                      style=${{
+                                        backgroundColor: THEME.status.warning.bg,
+                                        color: THEME.status.warning.fg,
+                                      }}
+                                      className="inline-block px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold"
+                                    >
+                                      ${currentQuestion.hintBox}
+                                    </div>
+                                  `}
+                                </div>
+                              `
                             : html`
                                 <div className="flex items-center justify-center gap-3 flex-wrap">
                                   <div
@@ -2239,14 +2354,17 @@
                           currentQuestion.type === 'article' ||
                           currentQuestion.type === 'truefalse' ||
                           currentQuestion.type === 'missing' ||
-                          currentQuestion.type === 'listening') &&
+                          currentQuestion.type === 'listening' ||
+                          !currentQuestion.item) &&
                         html`
                           <div
                             className=${`grid gap-3 ${
                               currentQuestion.type === 'article'
                                 ? 'grid-cols-3'
-                                : currentQuestion.type === 'truefalse'
+                                : currentQuestion.type === 'truefalse' || currentQuestion.type === 'phonetic_alt'
                                 ? 'grid-cols-2'
+                                : currentQuestion.optionsCompact
+                                ? 'grid-cols-1'
                                 : 'grid-cols-1 sm:grid-cols-2'
                             }`}
                           >
@@ -2280,6 +2398,12 @@
                                 };
                               }
 
+                              const optDir = currentQuestion.optionsDir
+                                ? currentQuestion.optionsDir
+                                : currentQuestion.type === 'article' || currentQuestion.type === 'missing'
+                                ? 'ltr'
+                                : 'rtl';
+
                               return html`
                                 <button
                                   key=${opt}
@@ -2287,12 +2411,14 @@
                                   disabled=${selectedAnswer !== null || tfFollowUpActive}
                                   onClick=${() => handleSelectOption(opt)}
                                   style=${btnStyle}
-                                  dir=${currentQuestion.type === 'article' || currentQuestion.type === 'missing'
-                                    ? 'ltr'
-                                    : 'rtl'}
-                                  className="p-3.5 sm:p-4 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
+                                  dir=${optDir}
+                                  className=${`p-3.5 sm:p-4 rounded-xl border-2 ${
+                                    currentQuestion.optionsCompact
+                                      ? 'text-xs sm:text-sm leading-relaxed text-right'
+                                      : 'text-sm sm:text-base text-center'
+                                  } font-bold transition-all hover:border-teal-600`}
                                 >
-                                  <span>${opt}</span>
+                                  <span>${renderPhoneticText(opt)}</span>
                                 </button>
                               `;
                             })}
@@ -2521,7 +2647,49 @@
                               <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
                                 ${isQuestionCorrect
                                   ? html`<${CheckCircle2} className="w-5 h-5 shrink-0" />`
-                                  : html`<${XCircle} className="w-5 h-5 shrink-0" />`}
+                                  : !currentQuestion.item
+                            ? html`
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-center gap-3 flex-wrap">
+                                    <div
+                                      dir=${currentQuestion.targetDir || 'rtl'}
+                                      className=${`${
+                                        currentQuestion.targetSmall
+                                          ? 'text-base sm:text-xl leading-relaxed'
+                                          : 'text-2xl sm:text-4xl'
+                                      } font-bold tracking-tight text-slate-900`}
+                                    >
+                                      ${renderPhoneticText(currentQuestion.target)}
+                                    </div>
+                                    ${currentQuestion.speakText &&
+                                    (!currentQuestion.hideSpeakBeforeAnswer || selectedAnswer !== null) &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(currentQuestion.speakText)}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                        title="استماع للنطق بالألمانية"
+                                      >
+                                        <${Volume2} className="w-5 h-5" />
+                                      </button>
+                                    `}
+                                  </div>
+                                  ${currentQuestion.hintBox &&
+                                  html`
+                                    <div
+                                      style=${{
+                                        backgroundColor: THEME.status.warning.bg,
+                                        color: THEME.status.warning.fg,
+                                      }}
+                                      className="inline-block px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold"
+                                    >
+                                      ${currentQuestion.hintBox}
+                                    </div>
+                                  `}
+                                </div>
+                              `
+                            : html`<${XCircle} className="w-5 h-5 shrink-0" />`}
                                 <span>
                                   ${isQuestionCorrect
                                     ? currentQuestion.type === 'truefalse'
@@ -2558,6 +2726,51 @@
                               `}
                             </div>
 
+                            ${!currentQuestion.item
+                              ? html`
+                                  <div className="bg-white/90 text-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2.5 text-sm">
+                                    ${currentQuestion.explanation &&
+                                    html`
+                                      <div className="flex items-start gap-2">
+                                        <${Sparkles} className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <span className="leading-relaxed">
+                                          <strong>القاعدة والبيان العلمي: </strong>
+                                          ${renderPhoneticText(currentQuestion.explanation)}
+                                        </span>
+                                      </div>
+                                    `}
+
+                                    ${currentQuestion.example &&
+                                    html`
+                                      <div className="flex items-center justify-between gap-2.5 flex-wrap bg-teal-50/90 border border-teal-200/80 px-3.5 py-2.5 rounded-xl">
+                                        <div className="text-xs sm:text-sm font-bold text-teal-900">
+                                          <strong>أمثلة تطبيقية: </strong>
+                                          ${renderPhoneticText(currentQuestion.example)}
+                                        </div>
+                                        ${currentQuestion.speakText &&
+                                        html`
+                                          <button
+                                            type="button"
+                                            onClick=${() => speakGerman(currentQuestion.speakText)}
+                                            style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-95 shrink-0"
+                                          >
+                                            <${Volume2} className="w-4 h-4" />
+                                            <span>استمع</span>
+                                          </button>
+                                        `}
+                                      </div>
+                                    `}
+
+                                    ${currentQuestion.subMeta &&
+                                    html`
+                                      <div className="text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">
+                                        ${currentQuestion.subMeta}
+                                      </div>
+                                    `}
+                                  </div>
+                                `
+                              : html`
                             <div className="bg-white/90 text-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2 text-sm">
                               ${currentQuestion.type === 'writing' &&
                               writingResult &&
@@ -2641,6 +2854,7 @@
                                 </div>
                               `}
                             </div>
+                              `}
 
                             <div className="flex justify-end pt-1">
                               <button
@@ -3049,7 +3263,49 @@
                                         إعادة للمراجعة
                                       </button>
                                     `
-                                  : html`
+                                  : !currentQuestion.item
+                            ? html`
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-center gap-3 flex-wrap">
+                                    <div
+                                      dir=${currentQuestion.targetDir || 'rtl'}
+                                      className=${`${
+                                        currentQuestion.targetSmall
+                                          ? 'text-base sm:text-xl leading-relaxed'
+                                          : 'text-2xl sm:text-4xl'
+                                      } font-bold tracking-tight text-slate-900`}
+                                    >
+                                      ${renderPhoneticText(currentQuestion.target)}
+                                    </div>
+                                    ${currentQuestion.speakText &&
+                                    (!currentQuestion.hideSpeakBeforeAnswer || selectedAnswer !== null) &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(currentQuestion.speakText)}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                        title="استماع للنطق بالألمانية"
+                                      >
+                                        <${Volume2} className="w-5 h-5" />
+                                      </button>
+                                    `}
+                                  </div>
+                                  ${currentQuestion.hintBox &&
+                                  html`
+                                    <div
+                                      style=${{
+                                        backgroundColor: THEME.status.warning.bg,
+                                        color: THEME.status.warning.fg,
+                                      }}
+                                      className="inline-block px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold"
+                                    >
+                                      ${currentQuestion.hintBox}
+                                    </div>
+                                  `}
+                                </div>
+                              `
+                            : html`
                                       <button
                                         type="button"
                                         onClick=${() => {
@@ -3628,9 +3884,20 @@
                     </div>
                   </div>
 
-                  <span className="text-xs font-semibold text-slate-500">
-                    النتائج: ${filteredPhonetics.length}
-                  </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="text-xs font-semibold text-slate-500">
+                      النتائج: ${filteredPhonetics.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick=${() => startPhoneticsQuiz('phonetics')}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shadow-xs hover:opacity-95 whitespace-nowrap"
+                    >
+                      <${Play} className="w-3.5 h-3.5" />
+                      <span>اختبر نفسك في الصوتيات</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -3754,9 +4021,20 @@
                     </select>
                   </div>
 
-                  <span className="text-xs font-semibold text-slate-500">
-                    النتائج: ${filteredNotes.length}
-                  </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="text-xs font-semibold text-slate-500">
+                      النتائج: ${filteredNotes.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick=${() => startPhoneticsQuiz('notes')}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shadow-xs hover:opacity-95 whitespace-nowrap"
+                    >
+                      <${Play} className="w-3.5 h-3.5" />
+                      <span>اختبر نفسك في القواعد</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -4166,7 +4444,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.6'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.7'})</span>
                   </button>
 
                   <button

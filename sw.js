@@ -1,20 +1,20 @@
-const CACHE_NAME = 'german-trainer-v7';
+const CACHE_NAME = 'german-trainer-v8';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=7',
+  './styles.css?v=8',
   './manifest.webmanifest',
   './vendor/react.min.js',
   './vendor/react-dom.min.js',
   './vendor/htm.min.js',
   './vendor/tailwind.min.js',
-  './data/initialData.js?v=7',
-  './src/icons.js?v=7',
-  './src/storage.js?v=7',
-  './src/sheetSync.js?v=7',
-  './src/mistakeBank.js?v=7',
-  './src/useStickyHeader.js?v=7',
-  './src/App.js?v=7',
+  './data/initialData.js?v=8',
+  './src/icons.js?v=8',
+  './src/storage.js?v=8',
+  './src/sheetSync.js?v=8',
+  './src/mistakeBank.js?v=8',
+  './src/useStickyHeader.js?v=8',
+  './src/App.js?v=8',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -43,9 +43,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Never intercept live Google Sheets requests — always go straight to network
+  // Never intercept live Google Sheets or Apps Script requests — always go straight to network
   const url = new URL(event.request.url);
-  if (url.hostname.includes('google.com') || url.hostname.includes('googleusercontent.com')) {
+  if (
+    url.hostname.includes('google.com') ||
+    url.hostname.includes('googleusercontent.com')
+  ) {
     return;
   }
 

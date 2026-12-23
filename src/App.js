@@ -130,6 +130,14 @@
     syncState,
     onSyncNow,
     onToggleAutoSync,
+    mistakesMap,
+    setMistakesMap,
+    examHistory,
+    setExamHistory,
+    cloudPin,
+    cloudSaving,
+    onActivatePin,
+    onClearPin,
   }) {
     const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
 
@@ -150,16 +158,17 @@
     const [quizStats, setQuizStats] = useState({ correct: 0, total: 0, streak: 0 });
     const [quizSeed, setQuizSeed] = useState(1);
     const [examFinished, setExamFinished] = useState(false);
-    const [examHistory, setExamHistory] = useState(() => window.AppStorage.loadExamHistory());
 
-    // Mistake Bank state
-    const [mistakesMap, setMistakesMap] = useState(() => window.AppStorage.loadMistakes());
+    // Mistake Bank UI state
     const [mistakesSessionKeys, setMistakesSessionKeys] = useState([]);
     const [lastMistakeEvent, setLastMistakeEvent] = useState(null);
     const [mistakeStatusFilter, setMistakeStatusFilter] = useState('active'); // 'active' | 'mastered' | 'all'
     const [mistakeLessonFilter, setMistakeLessonFilter] = useState('الكل');
     const [mistakeSearch, setMistakeSearch] = useState('');
     const [mistakeSort, setMistakeSort] = useState('count'); // 'count' | 'recent'
+    const [pinInput, setPinInput] = useState('');
+    const [pinBusy, setPinBusy] = useState(false);
+    const [pinError, setPinError] = useState('');
 
     // Summary & Explorer state
     const [searchQuery, setSearchQuery] = useState('');
@@ -186,15 +195,21 @@
     const [toastMsg, setToastMsg] = useState(null);
     const fileInputRef = useRef(null);
 
-    // Persist examHistory
-    useEffect(() => {
-      window.AppStorage.saveExamHistory(examHistory);
-    }, [examHistory]);
-
-    // Persist mistakesMap
-    useEffect(() => {
-      window.AppStorage.saveMistakes(mistakesMap);
-    }, [mistakesMap]);
+    const handleSubmitPin = async (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      const cleaned = String(pinInput || '').trim();
+      if (!cleaned) return;
+      setPinBusy(true);
+      setPinError('');
+      const res = await onActivatePin(cleaned);
+      setPinBusy(false);
+      if (res && res.ok) {
+        setPinInput('');
+        showToast('تم تفعيل الحفظ السحابي الدائم في Google Sheet ✓');
+      } else {
+        setPinError((res && res.error) || 'الرمز السري غير صحيح');
+      }
+    };
 
     // Close modals/drawers on Escape
     useEffect(() => {
@@ -2161,6 +2176,38 @@
           ${activeTab === 'mistakes' &&
           html`
             <main data-canvas-id="mistakes-section" className="space-y-4 sm:space-y-5">
+              ${!cloudPin &&
+              html`
+                <form
+                  onSubmit=${handleSubmitPin}
+                  style=${{ backgroundColor: THEME.status.warning.bg, color: THEME.status.warning.fg }}
+                  className="rounded-2xl border border-amber-300/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="text-xs sm:text-sm font-semibold leading-relaxed">
+                    <span>☁️ فعّل الحفظ السحابي مرة واحدة عشان بنك الأخطاء والدرجات يتحفظوا في Google Sheet ويتزامنوا بين الآيفون واللابتوب:</span>
+                    ${pinError && html`<div className="text-red-700 font-bold mt-1">${pinError}</div>`}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value=${pinInput}
+                      onChange=${(e) => setPinInput(e.target.value)}
+                      placeholder="الرمز السري (PIN)"
+                      className="w-36 px-3 py-1.5 rounded-xl border border-amber-400/70 bg-white text-slate-900 text-sm font-mono text-center"
+                    />
+                    <button
+                      type="submit"
+                      disabled=${pinBusy || !pinInput.trim()}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs disabled:opacity-50 whitespace-nowrap"
+                    >
+                      ${pinBusy ? 'جاري التحقق...' : 'تفعيل الحفظ'}
+                    </button>
+                  </div>
+                </form>
+              `}
+
               <!-- Compact KPI & Action Banner -->
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-white rounded-2xl border border-black/[0.08] p-4 flex items-center justify-between shadow-xs">
@@ -3280,6 +3327,68 @@
                   </div>
                 </div>
 
+                <!-- Permanent Cloud Save (Apps Script PIN) Card -->
+                <div className="p-3.5 rounded-xl border border-black/[0.08] bg-slate-50 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-slate-900">الحفظ السحابي الدائم في الشيت</span>
+                    <span
+                      style=${
+                        cloudPin
+                          ? { backgroundColor: THEME.status.success.bg, color: THEME.status.success.fg }
+                          : { backgroundColor: THEME.status.warning.bg, color: THEME.status.warning.fg }
+                      }
+                      className="px-2.5 py-0.5 rounded-full font-bold text-[11px]"
+                    >
+                      ${cloudSaving
+                        ? 'جاري الحفظ...'
+                        : cloudPin
+                        ? 'مفعّل ✓ (قراءة + كتابة)'
+                        : 'للقراءة فقط'}
+                    </span>
+                  </div>
+
+                  ${cloudPin
+                    ? html`
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          بنك الأخطاء وسجل الامتحانات وتعديلات الكلمات بتتحفظ تلقائياً جوه الـ Google Sheet بتاعك وتتزامن بين الآيفون واللابتوب.
+                        </p>
+                        <button
+                          type="button"
+                          onClick=${() => {
+                            onClearPin();
+                            showToast('تم إيقاف الحفظ السحابي على هذا الجهاز');
+                          }}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-red-600 underline"
+                        >
+                          تغيير أو إيقاف الرمز السري على هذا الجهاز
+                        </button>
+                      `
+                    : html`
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          أدخل الرمز السري (PIN) مرة واحدة على هذا الجهاز لحفظ بنك الأخطاء وسجل الامتحانات والكلمات الجديدة مباشرة في Google Sheet.
+                        </p>
+                        <form onSubmit=${handleSubmitPin} className="flex items-center gap-2">
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            value=${pinInput}
+                            onChange=${(e) => setPinInput(e.target.value)}
+                            placeholder="أدخل الرمز السري (PIN)"
+                            className="flex-1 px-3 py-2 rounded-xl border border-black/[0.15] bg-white text-sm font-mono"
+                          />
+                          <button
+                            type="submit"
+                            disabled=${pinBusy || !pinInput.trim()}
+                            style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                            className="px-4 py-2 rounded-xl text-xs font-bold shadow-xs disabled:opacity-50 whitespace-nowrap"
+                          >
+                            ${pinBusy ? 'تحقق...' : 'تفعيل'}
+                          </button>
+                        </form>
+                        ${pinError && html`<div className="text-[11px] text-red-700 font-bold">${pinError}</div>`}
+                      `}
+                </div>
+
                 <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-black/[0.06]">
                   <div><strong>المفردات والجمل:</strong> ${items.length}</div>
                   <div><strong>الحروف الصوتية:</strong> ${phoneticsItems.length}</div>
@@ -3309,7 +3418,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.2'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.3'})</span>
                   </button>
 
                   <button
@@ -3371,6 +3480,26 @@
 
   function AppShell() {
     const [dataset, setDataset] = useState(() => window.AppStorage.loadInitialData());
+    const [mistakesMap, setMistakesMapState] = useState(() => window.AppStorage.loadMistakes());
+    const [examHistory, setExamHistoryState] = useState(() => window.AppStorage.loadExamHistory());
+    const [cloudPin, setCloudPin] = useState(() => {
+      // Support optional 1-click setup via #pin=XXXX (immediately stripped from URL)
+      try {
+        const hash = String(window.location.hash || '');
+        const match = hash.match(/pin=([^&]+)/i);
+        if (match && match[1]) {
+          const decoded = decodeURIComponent(match[1]).trim();
+          window.AppStorage.saveCloudPin(decoded);
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+          return decoded;
+        }
+      } catch (e) {}
+      return window.AppStorage.loadCloudPin();
+    });
+    const [cloudSaving, setCloudSaving] = useState(false);
+
     const [syncState, setSyncState] = useState(() => {
       const meta = window.AppStorage.loadSyncMeta();
       return {
@@ -3382,6 +3511,16 @@
     });
     const [shellToast, setShellToast] = useState(null);
     const lastSyncAttemptRef = useRef(0);
+    const mistakesSaveTimerRef = useRef(null);
+    const datasetRef = useRef(dataset);
+    const mistakesRef = useRef(mistakesMap);
+    const examsRef = useRef(examHistory);
+    const cloudPinRef = useRef(cloudPin);
+
+    useEffect(() => { datasetRef.current = dataset; }, [dataset]);
+    useEffect(() => { mistakesRef.current = mistakesMap; }, [mistakesMap]);
+    useEffect(() => { examsRef.current = examHistory; }, [examHistory]);
+    useEffect(() => { cloudPinRef.current = cloudPin; }, [cloudPin]);
 
     const flashShellToast = (msg) => {
       setShellToast(msg);
@@ -3391,6 +3530,55 @@
     const countVocabRows = (sheets) => {
       const vocabSheet = Array.isArray(sheets) ? sheets.find((s) => s.index_ === 1) : null;
       return vocabSheet && Array.isArray(vocabSheet.data) ? vocabSheet.data.length : 0;
+    };
+
+    const pushCloudMistakes = (nextMap) => {
+      const pin = cloudPinRef.current;
+      if (!pin || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      if (mistakesSaveTimerRef.current) clearTimeout(mistakesSaveTimerRef.current);
+      mistakesSaveTimerRef.current = setTimeout(async () => {
+        setCloudSaving(true);
+        try {
+          await window.SheetSync.postCloudAction('save_mistakes', { mistakes: nextMap }, pin);
+        } catch (err) {
+          if (err && String(err.message) === 'INVALID_PIN') {
+            flashShellToast('الرمز السري للحفظ السحابي غير صحيح — يرجى مراجعته');
+          }
+        } finally {
+          setCloudSaving(false);
+        }
+      }, 500);
+    };
+
+    const pushCloudExams = async (nextHistory) => {
+      const pin = cloudPinRef.current;
+      if (!pin || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      setCloudSaving(true);
+      try {
+        await window.SheetSync.postCloudAction('save_exams', { examHistory: nextHistory }, pin);
+      } catch (err) {
+        // Silently keep local copy until next sync
+      } finally {
+        setCloudSaving(false);
+      }
+    };
+
+    const setMistakesMap = (updater) => {
+      setMistakesMapState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        window.AppStorage.saveMistakes(next);
+        pushCloudMistakes(next);
+        return next;
+      });
+    };
+
+    const setExamHistory = (updater) => {
+      setExamHistoryState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        window.AppStorage.saveExamHistory(next);
+        pushCloudExams(next);
+        return next;
+      });
     };
 
     const syncFromSheet = async (silent = true) => {
@@ -3408,15 +3596,57 @@
       setSyncState((prev) => ({ ...prev, status: 'syncing', error: null }));
 
       try {
-        const freshSheets = await window.SheetSync.fetchLiveSheetData();
+        let freshSheets = null;
+        let cloudMistakes = null;
+        let cloudExams = null;
+
+        try {
+          const cloud = await window.SheetSync.fetchCloudState();
+          freshSheets = cloud.sheets;
+          cloudMistakes = cloud.mistakes || {};
+          cloudExams = cloud.examHistory || [];
+        } catch (cloudErr) {
+          // Fallback to GViz CSV read-only if Apps Script is temporarily unreachable
+          freshSheets = await window.SheetSync.fetchLiveSheetData();
+        }
+
         const localAdditions = window.AppStorage.loadLocalAdditions();
-        const merged = window.SheetSync.mergeLocalAdditions(freshSheets, localAdditions);
+        const mergedSheets = window.SheetSync.mergeLocalAdditions(freshSheets, localAdditions);
 
-        const prevCount = countVocabRows(dataset);
-        const nextCount = countVocabRows(merged);
+        const prevCount = countVocabRows(datasetRef.current);
+        const nextCount = countVocabRows(mergedSheets);
 
-        setDataset(merged);
-        window.AppStorage.saveData(merged);
+        setDataset(mergedSheets);
+        window.AppStorage.saveData(mergedSheets);
+
+        let needPushProgress = false;
+        let finalMistakes = mistakesRef.current;
+        let finalExams = examsRef.current;
+
+        if (cloudMistakes !== null) {
+          const mRes = window.SheetSync.mergeMistakes(cloudMistakes, mistakesRef.current);
+          finalMistakes = mRes.merged;
+          setMistakesMapState(finalMistakes);
+          window.AppStorage.saveMistakes(finalMistakes);
+          if (mRes.localHadExtra) needPushProgress = true;
+        }
+
+        if (cloudExams !== null) {
+          const eRes = window.SheetSync.mergeExamHistory(cloudExams, examsRef.current);
+          finalExams = eRes.merged;
+          setExamHistoryState(finalExams);
+          window.AppStorage.saveExamHistory(finalExams);
+          if (eRes.localHadExtra) needPushProgress = true;
+        }
+
+        // If local device had offline mistakes/exams not yet in Google Sheet, push them now
+        if (needPushProgress && cloudPinRef.current) {
+          window.SheetSync.postCloudAction(
+            'save_all_progress',
+            { mistakes: finalMistakes, examHistory: finalExams },
+            cloudPinRef.current
+          ).catch(() => {});
+        }
 
         const nowIso = new Date().toISOString();
         setSyncState((prev) => {
@@ -3426,7 +3656,7 @@
         });
 
         if (!silent) {
-          flashShellToast('تم التحديث بنجاح من Google Sheet ✓');
+          flashShellToast('تمت المزامنة بنجاح مع Google Sheet ✓');
         } else if (prevCount > 0 && nextCount > prevCount) {
           const diff = nextCount - prevCount;
           flashShellToast(`تم تحديث البيانات تلقائياً من الشيت (+${diff} صف جديد)`);
@@ -3436,6 +3666,47 @@
         setSyncState((prev) => ({ ...prev, status: 'error', error: msg }));
         if (!silent) flashShellToast('تعذر التحديث من Google Sheet');
       }
+    };
+
+    const handleActivatePin = async (pinCandidate) => {
+      try {
+        await window.SheetSync.postCloudAction('ping', {}, pinCandidate);
+        window.AppStorage.saveCloudPin(pinCandidate);
+        setCloudPin(pinCandidate);
+        cloudPinRef.current = pinCandidate;
+
+        // Immediately merge with cloud & upload any existing local mistakes/exams
+        setCloudSaving(true);
+        try {
+          const cloud = await window.SheetSync.fetchCloudState();
+          const mRes = window.SheetSync.mergeMistakes(cloud.mistakes || {}, mistakesRef.current);
+          const eRes = window.SheetSync.mergeExamHistory(cloud.examHistory || [], examsRef.current);
+          setMistakesMapState(mRes.merged);
+          window.AppStorage.saveMistakes(mRes.merged);
+          setExamHistoryState(eRes.merged);
+          window.AppStorage.saveExamHistory(eRes.merged);
+
+          await window.SheetSync.postCloudAction(
+            'save_all_progress',
+            { mistakes: mRes.merged, examHistory: eRes.merged },
+            pinCandidate
+          );
+        } catch (e) {} finally {
+          setCloudSaving(false);
+        }
+        return { ok: true };
+      } catch (err) {
+        const msg = err && String(err.message) === 'INVALID_PIN'
+          ? 'الرمز السري غير صحيح — تأكد من الرقم وحاول مجدداً'
+          : 'تعذر الاتصال بـ Google Sheet، تأكد من الإنترنت';
+        return { ok: false, error: msg };
+      }
+    };
+
+    const handleClearPin = () => {
+      window.AppStorage.saveCloudPin('');
+      setCloudPin('');
+      cloudPinRef.current = '';
     };
 
     // Auto-sync on initial open, tab return (after 60s), and network reconnect
@@ -3484,9 +3755,38 @@
           };
         })
       );
+      if (rangeIndex === 1 && cloudPinRef.current) {
+        setCloudSaving(true);
+        window.SheetSync.postCloudAction('update_vocab', { rowIndex, row: rowArr }, cloudPinRef.current)
+          .then(() => flashShellToast('تم حفظ التعديل في Google Sheet ✓'))
+          .catch(() => {})
+          .finally(() => setCloudSaving(false));
+      }
     };
 
     const insertItem = (rangeIndex, _afterIndex, rowArr) => {
+      if (rangeIndex === 1 && cloudPinRef.current) {
+        updateDataset((prev) =>
+          prev.map((sheet) => {
+            if (sheet.index_ !== rangeIndex) return sheet;
+            const maxIdx = sheet.data.reduce((m, r) => (r.index_ > m ? r.index_ : m), -1);
+            return {
+              ...sheet,
+              data: [...sheet.data, { index_: maxIdx + 1, row: [...rowArr] }],
+            };
+          })
+        );
+        setCloudSaving(true);
+        window.SheetSync.postCloudAction('add_vocab', { row: rowArr }, cloudPinRef.current)
+          .then(() => flashShellToast('تمت إضافة الكلمة في Google Sheet مباشرة ✓'))
+          .catch(() => {
+            const prevLocals = window.AppStorage.loadLocalAdditions();
+            window.AppStorage.saveLocalAdditions([...prevLocals, [...rowArr]]);
+          })
+          .finally(() => setCloudSaving(false));
+        return;
+      }
+
       if (rangeIndex === 1) {
         const prevLocals = window.AppStorage.loadLocalAdditions();
         window.AppStorage.saveLocalAdditions([...prevLocals, [...rowArr]]);
@@ -3513,6 +3813,13 @@
           };
         })
       );
+      if (rangeIndex === 1 && cloudPinRef.current) {
+        setCloudSaving(true);
+        window.SheetSync.postCloudAction('delete_vocab', { rowIndex }, cloudPinRef.current)
+          .then(() => flashShellToast('تم حذف الصف من Google Sheet ✓'))
+          .catch(() => {})
+          .finally(() => setCloudSaving(false));
+      }
     };
 
     const handleResetSnapshot = () => {
@@ -3547,6 +3854,14 @@
           syncState=${syncState}
           onSyncNow=${syncFromSheet}
           onToggleAutoSync=${handleToggleAutoSync}
+          mistakesMap=${mistakesMap}
+          setMistakesMap=${setMistakesMap}
+          examHistory=${examHistory}
+          setExamHistory=${setExamHistory}
+          cloudPin=${cloudPin}
+          cloudSaving=${cloudSaving}
+          onActivatePin=${handleActivatePin}
+          onClearPin=${handleClearPin}
         />
       </${React.Fragment}>
     `;

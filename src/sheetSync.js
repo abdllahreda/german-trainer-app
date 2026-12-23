@@ -3,6 +3,8 @@
     spreadsheetId: '1wF_dl4ktFs53qptmjWUJF-mL8Pw4vjnk0_rN-WTvziY',
     sheetUrl:
       'https://docs.google.com/spreadsheets/d/1wF_dl4ktFs53qptmjWUJF-mL8Pw4vjnk0_rN-WTvziY/edit',
+    appsScriptUrl:
+      'https://script.google.com/macros/s/AKfycbzDdeaKTzwVwZg6RX-PWi6M235uWnGs3mHls2VvWV9zj7Y8kyc895abuJu07vBfOt3B/exec',
     tabs: [
       { index_: 0, name: 'الحروف والتراكيب الصوتية', gid: '0' },
       { index_: 1, name: 'المنهج الشامل (مفردات وجمل)', gid: '77711122' },
@@ -11,7 +13,7 @@
   };
 
   /**
-   * RFC-4180 compliant CSV parser (handles quoted fields, escaped quotes, and embedded newlines)
+   * RFC-4180 compliant CSV parser (fallback if Apps Script is unreachable)
    */
   function parseCSV(text) {
     const rows = [];
@@ -61,34 +63,21 @@
       rows.push(row);
     }
 
-    // Drop trailing completely empty rows
     while (rows.length > 0 && rows[rows.length - 1].every((c) => String(c || '').trim() === '')) {
       rows.pop();
     }
     return rows;
   }
 
-  async function fetchTab(spreadsheetId, tab) {
+  async function fetchTabCsv(spreadsheetId, tab) {
     const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
       spreadsheetId
     )}/gviz/tq?tqx=out:csv&headers=0&gid=${encodeURIComponent(tab.gid)}&_t=${Date.now()}`;
 
-    const res = await fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      credentials: 'omit',
-    });
+    const res = await fetch(url, { method: 'GET', cache: 'no-store', credentials: 'omit' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} while fetching tab "${tab.name}"`);
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} while fetching tab "${tab.name}"`);
-    }
-
-    const contentType = res.headers.get('content-type') || '';
     const text = await res.text();
-    if (contentType.includes('text/html') || text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
-      throw new Error('الشيت غير متاح للقراءة العامة — تأكد من مشاركته "أي شخص لديه الرابط: عارض"');
-    }
-
     const parsedRows = parseCSV(text);
     return {
       index_: tab.index_,
@@ -97,24 +86,110 @@
     };
   }
 
-  async function fetchLiveSheetData(config = DEFAULT_SHEET_CONFIG) {
+  async function fetchLiveSheetDataCsv(config = DEFAULT_SHEET_CONFIG) {
     const tabs = config.tabs || DEFAULT_SHEET_CONFIG.tabs;
     const spreadsheetId = config.spreadsheetId || DEFAULT_SHEET_CONFIG.spreadsheetId;
-    const sheets = await Promise.all(tabs.map((tab) => fetchTab(spreadsheetId, tab)));
-    return sheets;
+    return Promise.all(tabs.map((tab) => fetchTabCsv(spreadsheetId, tab)));
   }
 
   /**
-   * Merge locally added custom rows (from "+ إضافة كلمة") onto fresh Google Sheet data
-   * while deduplicating if the user later added the same German word in the Google Sheet.
+   * Fetch complete cloud state (all 3 content tabs + Mistake Bank + Exam History) from Apps Script
    */
+  async function fetchCloudState(config = DEFAULT_SHEET_CONFIG) {
+    const url = `${config.appsScriptUrl}?_t=${Date.now()}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'follow',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    if (!payload || !payload.ok) {
+      throw new Error((payload && payload.error) || 'CLOUD_LOAD_FAILED');
+    }
+    return payload;
+  }
+
+  /**
+   * Send write mutation to Apps Script using text/plain (avoids CORS preflight)
+   */
+  async function postCloudAction(action, bodyFields, pin, config = DEFAULT_SHEET_CONFIG) {
+    const res = await fetch(config.appsScriptUrl, {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify(Object.assign({ action, pin: String(pin || '') }, bodyFields || {})),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    if (!payload || !payload.ok) {
+      throw new Error((payload && payload.error) || 'CLOUD_WRITE_FAILED');
+    }
+    return payload;
+  }
+
+  function recordTimeMs(rec) {
+    if (!rec) return 0;
+    const t1 = rec.lastWrongAt ? Date.parse(rec.lastWrongAt) || 0 : 0;
+    const t2 = rec.lastCorrectAt ? Date.parse(rec.lastCorrectAt) || 0 : 0;
+    return Math.max(t1, t2);
+  }
+
+  /**
+   * Merge cloud Mistake Bank with local Mistake Bank cleanly (newer record wins per key)
+   */
+  function mergeMistakes(cloudMap, localMap) {
+    const merged = { ...(cloudMap || {}) };
+    let localHadExtra = false;
+
+    for (const [key, localRec] of Object.entries(localMap || {})) {
+      if (!localRec || !key) continue;
+      const cloudRec = merged[key];
+      if (!cloudRec) {
+        merged[key] = localRec;
+        localHadExtra = true;
+      } else if (recordTimeMs(localRec) > recordTimeMs(cloudRec)) {
+        merged[key] = localRec;
+        localHadExtra = true;
+      }
+    }
+
+    return { merged, localHadExtra };
+  }
+
+  /**
+   * Merge cloud Exam History with local Exam History cleanly (union by id, newest first)
+   */
+  function mergeExamHistory(cloudList, localList) {
+    const byId = new Map();
+    let localHadExtra = false;
+
+    for (const item of Array.isArray(cloudList) ? cloudList : []) {
+      if (item && item.id != null) byId.set(String(item.id), item);
+    }
+    for (const item of Array.isArray(localList) ? localList : []) {
+      if (item && item.id != null && !byId.has(String(item.id))) {
+        byId.set(String(item.id), item);
+        localHadExtra = true;
+      }
+    }
+
+    const merged = Array.from(byId.values()).sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+    return { merged, localHadExtra };
+  }
+
   function mergeLocalAdditions(freshSheets, localAdditions) {
     if (!Array.isArray(localAdditions) || localAdditions.length === 0) {
       return freshSheets;
     }
 
     return freshSheets.map((sheet) => {
-      if (sheet.index_ !== 1) return sheet; // Vocab sheet is index 1
+      if (sheet.index_ !== 1) return sheet;
 
       const existingGerman = new Set(
         sheet.data
@@ -146,7 +221,11 @@
   window.SheetSync = {
     DEFAULT_SHEET_CONFIG,
     parseCSV,
-    fetchLiveSheetData,
+    fetchLiveSheetData: fetchLiveSheetDataCsv,
+    fetchCloudState,
+    postCloudAction,
+    mergeMistakes,
+    mergeExamHistory,
     mergeLocalAdditions,
   };
 })();

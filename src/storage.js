@@ -4,6 +4,7 @@
   const MISTAKES_KEY = 'german_trainer_mistakes_v1';
   const LOCAL_ADDITIONS_KEY = 'german_trainer_local_additions_v1';
   const SYNC_META_KEY = 'german_trainer_sync_meta_v1';
+  const CLOUD_PIN_KEY = 'german_trainer_cloud_pin_v1';
 
   function cloneData(val) {
     return JSON.parse(JSON.stringify(val));
@@ -106,6 +107,20 @@
     } catch (e) {}
   }
 
+  function loadCloudPin() {
+    try {
+      return localStorage.getItem(CLOUD_PIN_KEY) || '';
+    } catch (e) {}
+    return '';
+  }
+
+  function saveCloudPin(pin) {
+    try {
+      if (pin) localStorage.setItem(CLOUD_PIN_KEY, String(pin).trim());
+      else localStorage.removeItem(CLOUD_PIN_KEY);
+    } catch (e) {}
+  }
+
   function exportBackupJson(dataset, examHistory, mistakesMap) {
     const payload = {
       app: 'german-trainer-app',
@@ -139,6 +154,8 @@
     saveExamHistory,
     loadMistakes,
     saveMistakes,
+    loadCloudPin,
+    saveCloudPin,
     exportBackupJson,
   };
 })();

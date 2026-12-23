@@ -1,0 +1,2898 @@
+(function () {
+  const React = window.React;
+  const { useState, useMemo, useEffect, useRef } = React;
+  const html = window.htm.bind(React.createElement);
+  const {
+    BookOpen,
+    Brain,
+    CheckCircle2,
+    XCircle,
+    Search,
+    Plus,
+    Pencil,
+    Trash2,
+    RotateCcw,
+    Sparkles,
+    Volume2,
+    Layers,
+    X,
+    Eye,
+    EyeOff,
+    HelpCircle,
+    ChevronLeft,
+    Trophy,
+    History,
+    Database,
+    Download,
+    Upload,
+    RefreshCw,
+    ExternalLink,
+  } = window.AppIcons;
+
+  const THEME = {
+    name: 'Mint',
+    fontHeading: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+    fontBody: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+    bg: '#F7FBF9',
+    lane: '#E8F3EE',
+    card: '#FFFFFF',
+    fg: '#1F2D27',
+    mutedText: '#52665E',
+    primary: '#3D8C80',
+    primaryFg: '#FFFFFF',
+    accent: '#D0648A',
+    chartPalette: ['#3D8C80', '#1BA68F', '#52B788', '#D0648A', '#E07A9E', '#6C8B84'],
+    status: {
+      success: { bg: '#DCFCE7', fg: '#166534' },
+      warning: { bg: '#FEF3C7', fg: '#92400E' },
+      danger: { bg: '#FEE2E2', fg: '#991B1B' },
+      info: { bg: '#DCEAFE', fg: '#1D4ED8' },
+      neutral: { bg: '#E4E7EC', fg: '#374151' },
+    },
+  };
+
+  function slug(str) {
+    return (
+      String(str || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0600-\u06ff]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'item'
+    );
+  }
+
+  function extractArticle(articleStr) {
+    const s = String(articleStr || '').trim();
+    if (/^der\b/i.test(s)) return 'der';
+    if (/^die\b/i.test(s)) return 'die';
+    if (/^das\b/i.test(s)) return 'das';
+    return null;
+  }
+
+  function getArticleStyle(article) {
+    if (article === 'der') return { bg: '#DCEAFE', fg: '#1D4ED8', label: 'der (مذكر)' };
+    if (article === 'die') return { bg: '#FCE7F3', fg: '#9D174D', label: 'die (مؤنث)' };
+    if (article === 'das') return { bg: '#DCFCE7', fg: '#166534', label: 'das (محايد)' };
+    return { bg: '#E4E7EC', fg: '#374151', label: 'أخرى' };
+  }
+
+  function speakGerman(text, rate = 0.92) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(String(text).trim());
+      utterance.lang = 'de-DE';
+      utterance.rate = rate;
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const deVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase() === 'de-de') ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
+      if (deVoice) utterance.voice = deVoice;
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      // Ignore speech synthesis errors in restricted environments
+    }
+  }
+
+  function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
+  function renderPhoneticText(text) {
+    if (!text) return '—';
+    const str = String(text);
+    const parts = str.split(/(\[[^\]]+\]|\/[^/]+\/)/g);
+    if (parts.length === 1) return str;
+    return parts.map((part, idx) => {
+      if (!part) return null;
+      if ((part.startsWith('[') && part.endsWith(']')) || (part.startsWith('/') && part.endsWith('/'))) {
+        return html`<span key=${idx} dir="ltr" className="ipa-ltr font-mono text-[0.92em] mx-1">${part}</span>`;
+      }
+      return part;
+    });
+  }
+
+  function App({
+    data,
+    updateItem,
+    deleteItem,
+    insertItem,
+    onResetSnapshot,
+    onImportBackup,
+    syncState,
+    onSyncNow,
+    onToggleAutoSync,
+  }) {
+    const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
+
+    const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'summary' | 'phonetics' | 'notes'
+    const [phoneticsSearch, setPhoneticsSearch] = useState('');
+    const [phoneticsSection, setPhoneticsSection] = useState('الكل');
+    const [notesLesson, setNotesLesson] = useState('الكل');
+    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25'
+
+    const [quizQuestionType, setQuizQuestionType] = useState('الكل');
+    const [quizLessonFilter, setQuizLessonFilter] = useState('الكل');
+    const [quizCategoryFilter, setQuizCategoryFilter] = useState('الكل');
+    const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+    const [selectedAnswer, setSelectedAnswer] = useState(null);
+    const [tfFollowUpActive, setTfFollowUpActive] = useState(false);
+    const [tfFollowUpAnswer, setTfFollowUpAnswer] = useState(null);
+    const [builtTokens, setBuiltTokens] = useState([]);
+    const [quizStats, setQuizStats] = useState({ correct: 0, total: 0, streak: 0 });
+    const [quizSeed, setQuizSeed] = useState(1);
+    const [examFinished, setExamFinished] = useState(false);
+    const [examHistory, setExamHistory] = useState(() => window.AppStorage.loadExamHistory());
+
+    // Summary & Explorer state
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedCategory, setSelectedCategory] = useState('الكل');
+    const [selectedLesson, setSelectedLesson] = useState('الكل');
+    const [selectedArticleFilter, setSelectedArticleFilter] = useState('الكل');
+    const [flashcardMode, setFlashcardMode] = useState(false);
+    const [revealedCards, setRevealedCards] = useState({});
+
+    // Drawer / CRUD & Data Manager modal state
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [dataModalOpen, setDataModalOpen] = useState(false);
+    const [editingItem, setEditingItem] = useState(null);
+    const [formState, setFormState] = useState({
+      category: '',
+      german: '',
+      article: '',
+      ipa: '',
+      arabic: '',
+      sheetPron: '',
+      sheetMeaning: '',
+      notes: '',
+    });
+    const [toastMsg, setToastMsg] = useState(null);
+    const fileInputRef = useRef(null);
+
+    // Persist examHistory
+    useEffect(() => {
+      window.AppStorage.saveExamHistory(examHistory);
+    }, [examHistory]);
+
+    // Close modals/drawers on Escape
+    useEffect(() => {
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          if (drawerOpen) setDrawerOpen(false);
+          if (dataModalOpen) setDataModalOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [drawerOpen, dataModalOpen]);
+
+    const vocabRange = useMemo(() => {
+      if (!Array.isArray(data) || data.length === 0) return null;
+      return (
+        data.find(
+          (r) =>
+            r?.name === 'المنهج الشامل (مفردات وجمل)' ||
+            (Array.isArray(r?.data) &&
+              r.data.some(
+                (rowObj) =>
+                  Array.isArray(rowObj?.row) &&
+                  rowObj.row.some((c) => String(c || '').includes('الكلمة بالألمانية'))
+              ))
+        ) || data[0]
+      );
+    }, [data]);
+
+    const phoneticsRange = useMemo(() => {
+      if (!Array.isArray(data) || data.length === 0) return null;
+      return (
+        data.find(
+          (r) =>
+            r?.name === 'الحروف والتراكيب الصوتية' ||
+            (Array.isArray(r?.data) &&
+              r.data.some(
+                (rowObj) =>
+                  Array.isArray(rowObj?.row) &&
+                  rowObj.row.some((c) => String(c || '').includes('الحرف (كبير / صغير)'))
+              ))
+        ) || null
+      );
+    }, [data]);
+
+    const notesRange = useMemo(() => {
+      if (!Array.isArray(data) || data.length === 0) return null;
+      return (
+        data.find(
+          (r) =>
+            r?.name === 'فوائد وتصويبات لغوية' ||
+            (Array.isArray(r?.data) &&
+              r.data.some(
+                (rowObj) =>
+                  Array.isArray(rowObj?.row) &&
+                  rowObj.row.some((c) => String(c || '').includes('المسألة اللغوية'))
+              ))
+        ) || null
+      );
+    }, [data]);
+
+    const vocabRangeIndex = vocabRange?.index_ ?? 0;
+    const rawRows = vocabRange && Array.isArray(vocabRange.data) ? vocabRange.data : [];
+
+    // Dynamic header detection
+    const { colMap, items, lessons } = useMemo(() => {
+      const headerRowObj =
+        rawRows.find(
+          (r) =>
+            Array.isArray(r.row) && r.row.some((c) => String(c || '').includes('الكلمة بالألمانية'))
+        ) || rawRows[0];
+
+      const hRow = headerRowObj && Array.isArray(headerRowObj.row) ? headerRowObj.row : [];
+      const findIdx = (kw, fallback) => {
+        const idx = hRow.findIndex((c) => String(c || '').includes(kw));
+        return idx >= 0 ? idx : fallback;
+      };
+
+      const map = {
+        category: findIdx('التصنيف', 0),
+        german: findIdx('الكلمة بالألمانية', 1),
+        article: findIdx('أداة التعريف', 2),
+        ipa: findIdx('النطق الصوتي', 3),
+        arabic: findIdx('المعنى المعتمد', 4),
+        sheetPron: findIdx('النطق في الورقة', 5),
+        sheetMeaning: findIdx('المعنى في الورقة', 6),
+        notes: findIdx('ملاحظات', 7),
+      };
+
+      const parsedItems = [];
+      const lessonSet = new Set();
+      let currentLesson = 'عام';
+
+      for (const r of rawRows) {
+        if (!r || r.index_ === (headerRowObj ? headerRowObj.index_ : 0)) continue;
+        const row = Array.isArray(r.row) ? r.row : [];
+        const col0 = String(row[map.category] ?? '').trim();
+        const col1 = String(row[map.german] ?? '').trim();
+
+        if (col0 && !col1 && row.filter((x) => String(x ?? '').trim() !== '').length === 1) {
+          currentLesson = col0;
+          lessonSet.add(col0);
+          continue;
+        }
+
+        if (!col1 && !String(row[map.arabic] ?? '').trim()) continue;
+
+        const cat = col0 || 'غير مصنف';
+        const articleRaw = String(row[map.article] ?? '').trim();
+        const articleKey = extractArticle(articleRaw);
+        const isSentence =
+          cat.includes('[جملة]') ||
+          articleRaw.includes('جملة') ||
+          articleRaw.includes('سؤال') ||
+          articleRaw.includes('تعبير') ||
+          col1.split(' ').length >= 3;
+
+        parsedItems.push({
+          index_: r.index_,
+          lesson: currentLesson,
+          category: cat,
+          german: col1,
+          articleRaw,
+          articleKey,
+          ipa: String(row[map.ipa] ?? '').trim(),
+          arabic: String(row[map.arabic] ?? '').trim(),
+          sheetPron: String(row[map.sheetPron] ?? '').trim(),
+          sheetMeaning: String(row[map.sheetMeaning] ?? '').trim(),
+          notes: String(row[map.notes] ?? '').trim(),
+          isSentence,
+        });
+      }
+
+      return {
+        colMap: map,
+        items: parsedItems,
+        lessons: Array.from(lessonSet),
+      };
+    }, [rawRows]);
+
+    // Parse Phonetics & Alphabet sheet
+    const { phoneticsItems, phoneticsSections } = useMemo(() => {
+      const rows = phoneticsRange && Array.isArray(phoneticsRange.data) ? phoneticsRange.data : [];
+      const parsed = [];
+      let currentSection = 'الحروف الأبجدية';
+      const sectionSet = new Set();
+
+      for (const r of rows) {
+        const row = Array.isArray(r?.row) ? r.row : [];
+        const nonEmpty = row.filter((x) => String(x ?? '').trim() !== '');
+        if (nonEmpty.length === 0) continue;
+
+        const c0 = String(row[0] ?? '').trim();
+        if (nonEmpty.length === 1) {
+          if (c0.includes('ثانياً') || c0.includes('الإمالة')) {
+            currentSection = 'حروف الإمالة والتراكيب';
+          } else {
+            currentSection = 'الحروف الأبجدية';
+          }
+          continue;
+        }
+
+        if (c0.includes('الحرف (كبير') || c0.includes('التركيب / الحرف')) continue;
+
+        sectionSet.add(currentSection);
+        if (currentSection === 'الحروف الأبجدية') {
+          parsed.push({
+            index_: r.index_,
+            section: currentSection,
+            symbol: c0,
+            sheetPron: String(row[1] ?? '').trim(),
+            accuratePron: String(row[2] ?? '').trim(),
+            ipaOrAlt: String(row[3] ?? '').trim(),
+            example: String(row[4] ?? '').trim(),
+            rules: String(row[5] ?? '').trim(),
+          });
+        } else {
+          parsed.push({
+            index_: r.index_,
+            section: currentSection,
+            symbol: c0,
+            ipaOrAlt: String(row[1] ?? '').trim(),
+            sheetPron: String(row[2] ?? '').trim(),
+            accuratePron: String(row[3] ?? '').trim(),
+            example: String(row[4] ?? '').trim(),
+            rules: String(row[5] ?? '').trim(),
+          });
+        }
+      }
+
+      return { phoneticsItems: parsed, phoneticsSections: Array.from(sectionSet) };
+    }, [phoneticsRange]);
+
+    const filteredPhonetics = useMemo(() => {
+      const q = phoneticsSearch.trim().toLowerCase();
+      return phoneticsItems.filter((it) => {
+        if (phoneticsSection !== 'الكل' && it.section !== phoneticsSection) return false;
+        if (q) {
+          const hay =
+            `${it.symbol} ${it.sheetPron} ${it.accuratePron} ${it.ipaOrAlt} ${it.example} ${it.rules}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }, [phoneticsItems, phoneticsSearch, phoneticsSection]);
+
+    // Parse Linguistic Notes & Corrections sheet
+    const { linguisticNotes, notesLessons } = useMemo(() => {
+      const rows = notesRange && Array.isArray(notesRange.data) ? notesRange.data : [];
+      const parsed = [];
+      const lessonSet = new Set();
+      let currentLesson = 'قواعد عامة';
+
+      for (const r of rows) {
+        const row = Array.isArray(r?.row) ? r.row : [];
+        const nonEmpty = row.filter((x) => String(x ?? '').trim() !== '');
+        if (nonEmpty.length === 0) continue;
+
+        const c0 = String(row[0] ?? '').trim();
+        if (c0.includes('المسألة اللغوية')) continue;
+
+        if (nonEmpty.length === 1) {
+          currentLesson = c0;
+          lessonSet.add(c0);
+          continue;
+        }
+
+        parsed.push({
+          index_: r.index_,
+          lesson: currentLesson,
+          issue: c0,
+          originalNote: String(row[1] ?? '').trim(),
+          correction: String(row[2] ?? '').trim(),
+          examples: String(row[3] ?? '').trim(),
+        });
+      }
+
+      return { linguisticNotes: parsed, notesLessons: Array.from(lessonSet) };
+    }, [notesRange]);
+
+    const filteredNotes = useMemo(() => {
+      return linguisticNotes.filter((it) => {
+        if (notesLesson !== 'الكل' && it.lesson !== notesLesson) return false;
+        return true;
+      });
+    }, [linguisticNotes, notesLesson]);
+
+    // Build quiz pool
+    const quizQuestions = useMemo(() => {
+      const pool = items.filter((it) => {
+        if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) return false;
+        if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) return false;
+        return true;
+      });
+      if (pool.length === 0) return [];
+
+      const candidates = [];
+
+      // 1. Meaning questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'meaning') {
+        const meaningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
+        for (const it of meaningPool) {
+          const validOthers = items.filter(
+            (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
+          );
+          const sameCategorySameType = shuffleArray(
+            validOthers.filter((o) => o.category === it.category && o.isSentence === it.isSentence)
+          );
+          const sameTypeOtherCat = shuffleArray(
+            validOthers.filter((o) => o.category !== it.category && o.isSentence === it.isSentence)
+          );
+          const fallbackOthers = shuffleArray(
+            validOthers.filter((o) => o.isSentence !== it.isSentence)
+          );
+
+          const distractors = [];
+          const usedMeanings = new Set([it.arabic]);
+          for (const candidate of [...sameCategorySameType, ...sameTypeOtherCat, ...fallbackOthers]) {
+            if (distractors.length >= 3) break;
+            if (!usedMeanings.has(candidate.arabic)) {
+              usedMeanings.add(candidate.arabic);
+              distractors.push(candidate);
+            }
+          }
+
+          if (distractors.length >= 3) {
+            candidates.push({
+              id: `m-${it.index_}-${quizSeed}`,
+              type: 'meaning',
+              item: it,
+              prompt: 'ما المعنى العربي الصحيح للكلمة/العبارة:',
+              target: it.german,
+              options: shuffleArray([it.arabic, ...distractors.map((d) => d.arabic)]),
+              correctAnswer: it.arabic,
+            });
+          }
+        }
+      }
+
+      // 2. Article questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'article') {
+        const articlePool = pool.filter(
+          (it) => it.articleKey === 'der' || it.articleKey === 'die' || it.articleKey === 'das'
+        );
+        for (const it of articlePool) {
+          candidates.push({
+            id: `a-${it.index_}-${quizSeed}`,
+            type: 'article',
+            item: it,
+            prompt: 'اختر أداة التعريف المناسبة للاسم الألماني:',
+            target: it.german,
+            hintArabic: it.arabic,
+            options: ['der', 'die', 'das'],
+            correctAnswer: it.articleKey,
+          });
+        }
+      }
+
+      // 3. Sentence building questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'sentence') {
+        const sentencePool = pool.filter(
+          (it) =>
+            it.isSentence &&
+            it.german.split(/\s+/).length >= 3 &&
+            it.german.split(/\s+/).length <= 7 &&
+            !it.german.includes('...')
+        );
+        for (const it of sentencePool) {
+          const cleanTokens = it.german
+            .replace(/[؟?!.,]/g, '')
+            .split(/\s+/)
+            .filter(Boolean);
+          if (cleanTokens.length >= 3) {
+            candidates.push({
+              id: `s-${it.index_}-${quizSeed}`,
+              type: 'sentence',
+              item: it,
+              prompt: 'رتّب الكلمات لتكوين الجملة الألمانية الصحيحة للمعنى:',
+              target: it.arabic,
+              tokens: shuffleArray(cleanTokens.map((t, i) => ({ id: `${i}-${t}`, text: t }))),
+              correctSentence: cleanTokens.join(' '),
+            });
+          }
+        }
+      }
+
+      // 4. True / False questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'truefalse') {
+        const tfPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
+        for (const it of tfPool) {
+          const makeTrue = Math.random() < 0.5;
+          let proposed = it.arabic;
+          if (!makeTrue) {
+            const others = shuffleArray(
+              items.filter(
+                (o) =>
+                  o.index_ !== it.index_ &&
+                  o.arabic &&
+                  o.arabic !== '—' &&
+                  o.arabic !== it.arabic &&
+                  o.isSentence === it.isSentence
+              )
+            );
+            const fallback = shuffleArray(
+              items.filter(
+                (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
+              )
+            );
+            const picked = others[0] || fallback[0];
+            if (!picked) continue;
+            proposed = picked.arabic;
+          }
+          let correctionOptions = [];
+          if (!makeTrue) {
+            const validOthers = items.filter(
+              (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
+            );
+            const sameType = shuffleArray(validOthers.filter((o) => o.isSentence === it.isSentence));
+            const otherType = shuffleArray(validOthers.filter((o) => o.isSentence !== it.isSentence));
+            const distractors = [];
+            const used = new Set([it.arabic]);
+            for (const c of [...sameType, ...otherType]) {
+              if (distractors.length >= 3) break;
+              if (!used.has(c.arabic)) {
+                used.add(c.arabic);
+                distractors.push(c.arabic);
+              }
+            }
+            correctionOptions = shuffleArray([it.arabic, ...distractors]);
+          }
+          candidates.push({
+            id: `tf-${it.index_}-${quizSeed}`,
+            type: 'truefalse',
+            item: it,
+            prompt: 'هل المعنى العربي التالي صحيح لهذه الكلمة/الجملة؟',
+            target: it.german,
+            proposedMeaning: proposed,
+            trueMeaning: it.arabic,
+            correctionOptions,
+            options: ['صح', 'خطأ'],
+            correctAnswer: makeTrue ? 'صح' : 'خطأ',
+          });
+        }
+      }
+
+      // 5. Missing Word questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'missing') {
+        const missingPool = pool.filter(
+          (it) => it.isSentence && it.german.split(/\s+/).length >= 3 && !it.german.includes('...')
+        );
+        const allGermanWords = Array.from(
+          new Set(
+            items
+              .flatMap((x) =>
+                String(x.german || '')
+                  .replace(/[؟?!.,]/g, '')
+                  .split(/\s+/)
+              )
+              .map((w) => w.trim())
+              .filter((w) => w.length >= 2)
+          )
+        );
+
+        for (const it of missingPool) {
+          const rawWords = it.german.split(/\s+/).filter(Boolean);
+          const eligibleIndices = rawWords
+            .map((w, idx) => ({ w: w.replace(/[؟?!.,]/g, ''), idx }))
+            .filter((x) => x.w.length >= 2);
+          if (eligibleIndices.length === 0) continue;
+
+          const chosen = eligibleIndices[Math.floor(Math.random() * eligibleIndices.length)];
+          const correctWord = chosen.w;
+          const blankedSentence = rawWords
+            .map((w, idx) => (idx === chosen.idx ? '_____' : w))
+            .join(' ');
+
+          const distractors = shuffleArray(
+            allGermanWords.filter((w) => w.toLowerCase() !== correctWord.toLowerCase())
+          ).slice(0, 3);
+
+          if (distractors.length >= 3) {
+            candidates.push({
+              id: `ms-${it.index_}-${quizSeed}`,
+              type: 'missing',
+              item: it,
+              prompt: 'اختر الكلمة الألمانية المفقودة لإكمال الجملة:',
+              target: blankedSentence,
+              hintArabic: it.arabic,
+              options: shuffleArray([correctWord, ...distractors]),
+              correctAnswer: correctWord,
+            });
+          }
+        }
+      }
+
+      // 6. Listening & Comprehension questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'listening') {
+        const listeningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
+        for (const it of listeningPool) {
+          const validOthers = items.filter(
+            (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
+          );
+          const sameCategorySameType = shuffleArray(
+            validOthers.filter((o) => o.category === it.category && o.isSentence === it.isSentence)
+          );
+          const sameTypeOtherCat = shuffleArray(
+            validOthers.filter((o) => o.category !== it.category && o.isSentence === it.isSentence)
+          );
+          const fallbackOthers = shuffleArray(
+            validOthers.filter((o) => o.isSentence !== it.isSentence)
+          );
+
+          const distractors = [];
+          const usedMeanings = new Set([it.arabic]);
+          for (const candidate of [...sameCategorySameType, ...sameTypeOtherCat, ...fallbackOthers]) {
+            if (distractors.length >= 3) break;
+            if (!usedMeanings.has(candidate.arabic)) {
+              usedMeanings.add(candidate.arabic);
+              distractors.push(candidate);
+            }
+          }
+
+          if (distractors.length >= 3) {
+            candidates.push({
+              id: `l-${it.index_}-${quizSeed}`,
+              type: 'listening',
+              item: it,
+              prompt: 'استمع جيداً للكلمة أو الجملة بالألمانية ثم اختر المعنى العربي الصحيح:',
+              options: shuffleArray([it.arabic, ...distractors.map((d) => d.arabic)]),
+              correctAnswer: it.arabic,
+            });
+          }
+        }
+      }
+
+      const shuffled = shuffleArray(candidates);
+      return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
+    }, [items, quizFormat, quizQuestionType, quizLessonFilter, quizCategoryFilter, quizSeed]);
+
+    const currentQuestion =
+      quizQuestions.length > 0 ? quizQuestions[currentQuestionIndex % quizQuestions.length] : null;
+
+    const handleSelectOption = (opt) => {
+      if (selectedAnswer !== null || tfFollowUpActive || !currentQuestion) return;
+      if (
+        currentQuestion.type === 'truefalse' &&
+        currentQuestion.correctAnswer === 'خطأ' &&
+        opt === 'خطأ' &&
+        Array.isArray(currentQuestion.correctionOptions) &&
+        currentQuestion.correctionOptions.length > 0
+      ) {
+        setTfFollowUpActive(true);
+        return;
+      }
+      setSelectedAnswer(opt);
+      const isCorrect = opt === currentQuestion.correctAnswer;
+      setQuizStats((prev) => ({
+        correct: prev.correct + (isCorrect ? 1 : 0),
+        total: prev.total + 1,
+        streak: isCorrect ? prev.streak + 1 : 0,
+      }));
+    };
+
+    const handleSelectTfCorrection = (opt) => {
+      if (tfFollowUpAnswer !== null || !currentQuestion) return;
+      setTfFollowUpAnswer(opt);
+      setSelectedAnswer('خطأ');
+      const isCorrect = opt === currentQuestion.trueMeaning;
+      setQuizStats((prev) => ({
+        correct: prev.correct + (isCorrect ? 1 : 0),
+        total: prev.total + 1,
+        streak: isCorrect ? prev.streak + 1 : 0,
+      }));
+    };
+
+    const handleToggleToken = (tokenObj) => {
+      if (selectedAnswer !== null) return;
+      const exists = builtTokens.some((t) => t.id === tokenObj.id);
+      if (exists) {
+        setBuiltTokens(builtTokens.filter((t) => t.id !== tokenObj.id));
+      } else {
+        speakGerman(tokenObj.text);
+        setBuiltTokens([...builtTokens, tokenObj]);
+      }
+    };
+
+    const handleCheckSentence = () => {
+      if (!currentQuestion || builtTokens.length === 0 || selectedAnswer !== null) return;
+      const userSentence = builtTokens.map((t) => t.text).join(' ');
+      const isCorrect = userSentence.toLowerCase() === currentQuestion.correctSentence.toLowerCase();
+      setSelectedAnswer(userSentence);
+      setQuizStats((prev) => ({
+        correct: prev.correct + (isCorrect ? 1 : 0),
+        total: prev.total + 1,
+        streak: isCorrect ? prev.streak + 1 : 0,
+      }));
+    };
+
+    const handleNextQuestion = () => {
+      if (quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length) {
+        const totalQ = quizQuestions.length;
+        const pct = totalQ > 0 ? Math.round((quizStats.correct / totalQ) * 100) : 0;
+        const nowStr = new Intl.DateTimeFormat('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date());
+        setExamHistory((prev) => [
+          {
+            id: Date.now(),
+            time: nowStr,
+            lesson: quizLessonFilter,
+            correct: quizStats.correct,
+            total: totalQ,
+            percentage: pct,
+          },
+          ...prev,
+        ]);
+        setExamFinished(true);
+        setSelectedAnswer(null);
+        setTfFollowUpActive(false);
+        setTfFollowUpAnswer(null);
+        setBuiltTokens([]);
+        return;
+      }
+      setSelectedAnswer(null);
+      setTfFollowUpActive(false);
+      setTfFollowUpAnswer(null);
+      setBuiltTokens([]);
+      setCurrentQuestionIndex((prev) => prev + 1);
+    };
+
+    const handleResetQuiz = () => {
+      setSelectedAnswer(null);
+      setTfFollowUpActive(false);
+      setTfFollowUpAnswer(null);
+      setBuiltTokens([]);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+    };
+
+    // Filtered items for Summary & Explorer
+    const filteredItems = useMemo(() => {
+      const q = searchQuery.trim().toLowerCase();
+      return items.filter((it) => {
+        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) return false;
+        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) return false;
+        if (selectedArticleFilter !== 'الكل') {
+          if (selectedArticleFilter === 'other') {
+            if (it.articleKey !== null) return false;
+          } else if (it.articleKey !== selectedArticleFilter) {
+            return false;
+          }
+        }
+        if (q) {
+          const hay =
+            `${it.german} ${it.arabic} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }, [items, searchQuery, selectedCategory, selectedLesson, selectedArticleFilter]);
+
+    const showToast = (msg) => {
+      setToastMsg(msg);
+      setTimeout(() => setToastMsg(null), 3000);
+    };
+
+    const openAddDrawer = () => {
+      setEditingItem(null);
+      setFormState({
+        category: selectedCategory !== 'الكل' ? selectedCategory : 'مفردات عامة',
+        german: '',
+        article: 'der (مذكر)',
+        ipa: '',
+        arabic: '',
+        sheetPron: '',
+        sheetMeaning: '',
+        notes: '',
+      });
+      setDrawerOpen(true);
+    };
+
+    const openEditDrawer = (it) => {
+      setEditingItem(it);
+      setFormState({
+        category: it.category,
+        german: it.german,
+        article: it.articleRaw,
+        ipa: it.ipa,
+        arabic: it.arabic,
+        sheetPron: it.sheetPron,
+        sheetMeaning: it.sheetMeaning,
+        notes: it.notes,
+      });
+      setDrawerOpen(true);
+    };
+
+    const handleSaveItem = (e) => {
+      e.preventDefault();
+      if (!formState.german.trim() || !formState.arabic.trim()) return;
+
+      const rowArr = [];
+      rowArr[colMap.category] = formState.category.trim() || 'مفردات عامة';
+      rowArr[colMap.german] = formState.german.trim();
+      rowArr[colMap.article] = formState.article.trim() || '—';
+      rowArr[colMap.ipa] = formState.ipa.trim();
+      rowArr[colMap.arabic] = formState.arabic.trim();
+      rowArr[colMap.sheetPron] = formState.sheetPron.trim();
+      rowArr[colMap.sheetMeaning] = formState.sheetMeaning.trim();
+      rowArr[colMap.notes] = formState.notes.trim();
+
+      if (editingItem) {
+        updateItem(vocabRangeIndex, editingItem.index_, rowArr);
+        showToast('تم تحديث البطاقة بنجاح وحفظها محلياً');
+      } else {
+        insertItem(vocabRangeIndex, undefined, rowArr);
+        showToast('تمت إضافة الكلمة الجديدة وحفظها محلياً');
+      }
+      setDrawerOpen(false);
+    };
+
+    const handleDeleteItem = (it) => {
+      deleteItem(vocabRangeIndex, it.index_);
+      showToast(`تم حذف "${it.german}"`);
+    };
+
+    const toggleRevealCard = (idx) => {
+      setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    };
+
+    const handleImportFile = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          if (Array.isArray(parsed)) {
+            onImportBackup(parsed, null);
+          } else if (parsed && Array.isArray(parsed.data)) {
+            onImportBackup(parsed.data, Array.isArray(parsed.examHistory) ? parsed.examHistory : null);
+            if (Array.isArray(parsed.examHistory)) {
+              setExamHistory(parsed.examHistory);
+            }
+          } else {
+            throw new Error('Invalid format');
+          }
+          setDataModalOpen(false);
+          showToast('تم استيراد النسخة الاحتياطية بنجاح');
+        } catch (err) {
+          showToast('ملف النسخة الاحتياطية غير صالح');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    };
+
+    const isQuestionCorrect = useMemo(() => {
+      if (selectedAnswer === null || !currentQuestion) return false;
+      if (currentQuestion.type === 'sentence') {
+        return selectedAnswer.toLowerCase() === currentQuestion.correctSentence.toLowerCase();
+      }
+      if (currentQuestion.type === 'truefalse' && tfFollowUpActive) {
+        return tfFollowUpAnswer === currentQuestion.trueMeaning;
+      }
+      return selectedAnswer === currentQuestion.correctAnswer;
+    }, [selectedAnswer, currentQuestion, tfFollowUpActive, tfFollowUpAnswer]);
+
+    const { availableLessons, availableCategories, availableArticles } = useMemo(() => {
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch = (it) => {
+        if (!q) return true;
+        const hay =
+          `${it.german} ${it.arabic} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
+        return hay.includes(q);
+      };
+      const matchesArticle = (it, artFilter) => {
+        if (artFilter === 'الكل') return true;
+        if (artFilter === 'other') return it.articleKey === null;
+        return it.articleKey === artFilter;
+      };
+
+      const lessonCounts = new Map();
+      for (const it of items) {
+        if (!matchesSearch(it)) continue;
+        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) continue;
+        if (!matchesArticle(it, selectedArticleFilter)) continue;
+        lessonCounts.set(it.lesson, (lessonCounts.get(it.lesson) || 0) + 1);
+      }
+      const nextLessons = lessons
+        .filter((l) => lessonCounts.has(l))
+        .map((l) => ({ name: l, total: lessonCounts.get(l) }));
+
+      const catMap = new Map();
+      for (const it of items) {
+        if (!matchesSearch(it)) continue;
+        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) continue;
+        if (!matchesArticle(it, selectedArticleFilter)) continue;
+        if (!catMap.has(it.category)) {
+          catMap.set(it.category, { name: it.category, total: 0 });
+        }
+        catMap.get(it.category).total += 1;
+      }
+      const nextCategories = Array.from(catMap.values()).sort((a, b) => b.total - a.total);
+
+      const artCounts = { der: 0, die: 0, das: 0, other: 0 };
+      for (const it of items) {
+        if (!matchesSearch(it)) continue;
+        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) continue;
+        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) continue;
+        if (it.articleKey === 'der') artCounts.der += 1;
+        else if (it.articleKey === 'die') artCounts.die += 1;
+        else if (it.articleKey === 'das') artCounts.das += 1;
+        else artCounts.other += 1;
+      }
+      const allArticleDefs = [
+        { id: 'der', label: 'der (مذكر)', total: artCounts.der },
+        { id: 'die', label: 'die (مؤنث)', total: artCounts.die },
+        { id: 'das', label: 'das (محايد)', total: artCounts.das },
+        { id: 'other', label: 'أفعال / جمل / أخرى', total: artCounts.other },
+      ];
+      const nextArticles = allArticleDefs.filter((a) => a.total > 0);
+
+      return {
+        availableLessons: nextLessons,
+        availableCategories: nextCategories,
+        availableArticles: nextArticles,
+      };
+    }, [items, lessons, searchQuery, selectedLesson, selectedCategory, selectedArticleFilter]);
+
+    useEffect(() => {
+      if (selectedLesson !== 'الكل' && !availableLessons.some((l) => l.name === selectedLesson)) {
+        setSelectedLesson('الكل');
+      }
+    }, [availableLessons, selectedLesson]);
+
+    useEffect(() => {
+      if (selectedCategory !== 'الكل' && !availableCategories.some((c) => c.name === selectedCategory)) {
+        setSelectedCategory('الكل');
+      }
+    }, [availableCategories, selectedCategory]);
+
+    useEffect(() => {
+      if (
+        selectedArticleFilter !== 'الكل' &&
+        !availableArticles.some((a) => a.id === selectedArticleFilter)
+      ) {
+        setSelectedArticleFilter('الكل');
+      }
+    }, [availableArticles, selectedArticleFilter]);
+
+    // Interdependent 3-way filters for Quiz section
+    const { availableQuizLessons, availableQuizCategories, availableQuizTypes } = useMemo(() => {
+      const supportsType = (it, qType) => {
+        if (qType === 'الكل') return true;
+        if (qType === 'meaning') return Boolean(it.german && it.arabic && it.arabic !== '—');
+        if (qType === 'article')
+          return it.articleKey === 'der' || it.articleKey === 'die' || it.articleKey === 'das';
+        if (qType === 'sentence') {
+          const len = it.german ? it.german.split(/\s+/).length : 0;
+          return it.isSentence && len >= 3 && len <= 7 && !it.german.includes('...');
+        }
+        if (qType === 'truefalse') return Boolean(it.german && it.arabic && it.arabic !== '—');
+        if (qType === 'missing') {
+          const len = it.german ? it.german.split(/\s+/).length : 0;
+          return it.isSentence && len >= 3 && !it.german.includes('...');
+        }
+        if (qType === 'listening') return Boolean(it.german && it.arabic && it.arabic !== '—');
+        return true;
+      };
+
+      const lessonCounts = new Map();
+      for (const it of items) {
+        if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) continue;
+        if (!supportsType(it, quizQuestionType)) continue;
+        lessonCounts.set(it.lesson, (lessonCounts.get(it.lesson) || 0) + 1);
+      }
+      const nextLessons = lessons
+        .filter((l) => lessonCounts.has(l))
+        .map((l) => ({ name: l, total: lessonCounts.get(l) }));
+
+      const catCounts = new Map();
+      for (const it of items) {
+        if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) continue;
+        if (!supportsType(it, quizQuestionType)) continue;
+        catCounts.set(it.category, (catCounts.get(it.category) || 0) + 1);
+      }
+      const nextCategories = Array.from(catCounts.entries())
+        .map(([name, total]) => ({ name, total }))
+        .sort((a, b) => b.total - a.total);
+
+      const typeDefs = [
+        { id: 'meaning', label: 'اختيار المعنى' },
+        { id: 'article', label: 'أداة التعريف (der/die/das)' },
+        { id: 'sentence', label: 'تكوين الجمل' },
+        { id: 'truefalse', label: 'صح وخطأ' },
+        { id: 'missing', label: 'أكمل الجملة' },
+        { id: 'listening', label: 'استماع وفهم' },
+      ];
+      const nextTypes = typeDefs
+        .map((t) => {
+          let count = 0;
+          for (const it of items) {
+            if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) continue;
+            if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) continue;
+            if (supportsType(it, t.id)) count += 1;
+          }
+          return { ...t, total: count };
+        })
+        .filter((t) => t.total > 0);
+
+      return {
+        availableQuizLessons: nextLessons,
+        availableQuizCategories: nextCategories,
+        availableQuizTypes: nextTypes,
+      };
+    }, [items, lessons, quizLessonFilter, quizCategoryFilter, quizQuestionType]);
+
+    useEffect(() => {
+      if (quizLessonFilter !== 'الكل' && !availableQuizLessons.some((l) => l.name === quizLessonFilter)) {
+        setQuizLessonFilter('الكل');
+      }
+    }, [availableQuizLessons, quizLessonFilter]);
+
+    useEffect(() => {
+      if (
+        quizCategoryFilter !== 'الكل' &&
+        !availableQuizCategories.some((c) => c.name === quizCategoryFilter)
+      ) {
+        setQuizCategoryFilter('الكل');
+      }
+    }, [availableQuizCategories, quizCategoryFilter]);
+
+    useEffect(() => {
+      if (quizQuestionType !== 'الكل' && !availableQuizTypes.some((t) => t.id === quizQuestionType)) {
+        setQuizQuestionType('الكل');
+      }
+    }, [availableQuizTypes, quizQuestionType]);
+
+    // Reading context label for Layer 1 pinned bar
+    const summaryContextLabel = [
+      selectedLesson !== 'الكل' ? selectedLesson : 'كل الدروس',
+      selectedCategory !== 'الكل' ? selectedCategory : null,
+      selectedArticleFilter !== 'الكل' ? selectedArticleFilter : null,
+      searchQuery.trim() ? `بحث: "${searchQuery.trim()}"` : null,
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    const hasSummaryFilters =
+      selectedLesson !== 'الكل' ||
+      selectedCategory !== 'الكل' ||
+      selectedArticleFilter !== 'الكل' ||
+      searchQuery.trim() !== '';
+
+    const tabs = [
+      { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
+      { id: 'summary', label: 'التلخيص والمراجعة', Icon: Layers },
+      { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
+      { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
+    ];
+
+    return html`
+      <div
+        dir="rtl"
+        data-canvas-id="app-root"
+        style=${{
+          backgroundColor: THEME.bg,
+          color: THEME.fg,
+          fontFamily: THEME.fontBody,
+          minHeight: '100vh',
+        }}
+        className="w-full safe-bottom"
+      >
+        <!-- Toast Notification -->
+        ${toastMsg &&
+        html`
+          <div
+            data-canvas-id="toast-banner"
+            style=${{ backgroundColor: THEME.fg, color: '#FFFFFF' }}
+            className="fixed bottom-6 left-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2"
+          >
+            <${CheckCircle2} className="w-4 h-4 text-emerald-400" />
+            <span>${toastMsg}</span>
+          </div>
+        `}
+
+        <!-- LAYER 2: Controlling Navigation Header (Tucks on scroll down, glides back on scroll up) -->
+        <div
+          ref=${headerRef}
+          className=${`ctrl-stick-wrap ${controlsHidden ? 'is-hidden' : ''} ${isScrolled ? 'is-scrolled' : ''}`}
+        >
+          <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-3 sm:py-4">
+            <header
+              data-canvas-id="header-bar"
+              className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3"
+            >
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <div data-canvas-id="header-title-group" className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      style=${{ color: THEME.primary }}
+                      className="font-mono text-[11px] sm:text-xs tracking-wider uppercase font-semibold whitespace-nowrap"
+                    >
+                      <span className="hidden sm:inline">GOETHE-INSTITUT STYLE • A1</span>
+                      <span className="sm:hidden">GOETHE • A1</span>
+                    </span>
+                    <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-full bg-black/[0.05] text-slate-700 font-medium whitespace-nowrap">
+                      ${items.length} مفردة وجملة
+                    </span>
+                  </div>
+                  <h1
+                    style=${{ fontFamily: THEME.fontHeading }}
+                    className="text-lg sm:text-2xl font-bold tracking-tight whitespace-nowrap"
+                  >
+                    مدرب اللغة الألمانية التفاعلي
+                  </h1>
+                </div>
+
+                <!-- Compact actions beside title on < xl screens -->
+                <div className="flex xl:hidden items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick=${() => onSyncNow(false)}
+                    disabled=${syncState.status === 'syncing'}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="relative p-2 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-60"
+                    title="تحديث من Google Sheet"
+                  >
+                    <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
+                    ${syncState.status === 'synced' &&
+                    html`<span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick=${() => setDataModalOpen(true)}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="p-2 rounded-xl hover:opacity-90 transition-opacity"
+                    title="إدارة البيانات والمزامنة"
+                  >
+                    <${Database} className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick=${openAddDrawer}
+                    style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold shadow-sm"
+                  >
+                    <${Plus} className="w-4 h-4" />
+                    <span>إضافة</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between xl:justify-end gap-2.5 min-w-0">
+                <!-- Segmented View Switcher (Compact horizontally scrollable pill strip on mobile) -->
+                <div
+                  data-canvas-id="view-switcher"
+                  className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full xl:w-fit"
+                >
+                  ${tabs.map(
+                    ({ id, label, Icon }) => html`
+                      <button
+                        key=${id}
+                        type="button"
+                        onClick=${() => {
+                          setActiveTab(id);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        style=${
+                          activeTab === id
+                            ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                            : { color: THEME.fg }
+                        }
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <${Icon} className="w-4 h-4 shrink-0" />
+                        <span>${label}</span>
+                      </button>
+                    `
+                  )}
+                </div>
+
+                <!-- Desktop Actions (xl+) -->
+                <div className="hidden xl:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick=${() => onSyncNow(false)}
+                    disabled=${syncState.status === 'syncing'}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="relative flex items-center gap-1.5 p-2.5 2xl:px-3 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
+                    title="تحديث تلقائي من Google Sheet"
+                  >
+                    <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
+                    <span className="hidden 2xl:inline">${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
+                    ${syncState.status === 'synced' &&
+                    html`<span className="absolute top-1.5 right-1.5 2xl:static w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white 2xl:ring-0" />`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick=${() => setDataModalOpen(true)}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="p-2.5 rounded-xl hover:opacity-90 transition-opacity"
+                    title="إدارة البيانات والمزامنة"
+                  >
+                    <${Database} className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    data-canvas-id="add-word-btn"
+                    onClick=${openAddDrawer}
+                    style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                    className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                  >
+                    <${Plus} className="w-4 h-4" />
+                    <span>إضافة كلمة</span>
+                  </button>
+                </div>
+              </div>
+            </header>
+          </div>
+        </div>
+
+        <div data-canvas-id="main-container" className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-4 sm:py-6 sticky-safe-container">
+          <!-- SECTION 1: INTERACTIVE QUIZ -->
+          ${activeTab === 'quiz' &&
+          html`
+            <main data-canvas-id="quiz-section" className="space-y-5 sm:space-y-6">
+              <!-- Sticky Quiz Controls Row -->
+              <div
+                className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}
+              >
+                <div
+                  data-canvas-id="quiz-controls-row"
+                  className="flt-stick-inner flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-black/[0.08] shadow-xs"
+                >
+                  <div className="mobile-pill-strip">
+                    ${[
+                      { id: 'all', label: 'اختبار شامل' },
+                      { id: 'exam25', label: 'امتحان 25 سؤال' },
+                    ].map(
+                      (m) => html`
+                        <button
+                          key=${m.id}
+                          type="button"
+                          onClick=${() => {
+                            setQuizFormat(m.id);
+                            setSelectedAnswer(null);
+                            setTfFollowUpActive(false);
+                            setTfFollowUpAnswer(null);
+                            setBuiltTokens([]);
+                            setCurrentQuestionIndex(0);
+                            setQuizStats({ correct: 0, total: 0, streak: 0 });
+                            setExamFinished(false);
+                          }}
+                          style=${
+                            quizFormat === m.id
+                              ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                              : { backgroundColor: THEME.lane, color: THEME.fg }
+                          }
+                          className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <span>${m.label}</span>
+                        </button>
+                      `
+                    )}
+                  </div>
+
+                  <div className="flt-controls-row flex flex-wrap items-center gap-2">
+                    <select
+                      value=${quizLessonFilter}
+                      onChange=${(e) => {
+                        setQuizLessonFilter(e.target.value);
+                        setSelectedAnswer(null);
+                        setTfFollowUpActive(false);
+                        setTfFollowUpAnswer(null);
+                        setBuiltTokens([]);
+                        setCurrentQuestionIndex(0);
+                        setQuizStats({ correct: 0, total: 0, streak: 0 });
+                        setExamFinished(false);
+                      }}
+                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                    >
+                      <option value="الكل">كل الدروس (${availableQuizLessons.length})</option>
+                      ${availableQuizLessons.map(
+                        (l) => html`<option key=${l.name} value=${l.name}>${l.name} (${l.total})</option>`
+                      )}
+                    </select>
+
+                    <select
+                      value=${quizCategoryFilter}
+                      onChange=${(e) => {
+                        setQuizCategoryFilter(e.target.value);
+                        setSelectedAnswer(null);
+                        setTfFollowUpActive(false);
+                        setTfFollowUpAnswer(null);
+                        setBuiltTokens([]);
+                        setCurrentQuestionIndex(0);
+                        setQuizStats({ correct: 0, total: 0, streak: 0 });
+                        setExamFinished(false);
+                      }}
+                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[180px] sm:max-w-[200px]"
+                    >
+                      <option value="الكل">كل التصنيفات (${availableQuizCategories.length})</option>
+                      ${availableQuizCategories.map(
+                        (c) => html`<option key=${c.name} value=${c.name}>${c.name} (${c.total})</option>`
+                      )}
+                    </select>
+
+                    <select
+                      value=${quizQuestionType}
+                      onChange=${(e) => {
+                        setQuizQuestionType(e.target.value);
+                        setSelectedAnswer(null);
+                        setTfFollowUpActive(false);
+                        setTfFollowUpAnswer(null);
+                        setBuiltTokens([]);
+                        setCurrentQuestionIndex(0);
+                        setQuizStats({ correct: 0, total: 0, streak: 0 });
+                        setExamFinished(false);
+                      }}
+                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                    >
+                      <option value="الكل">كل أنواع الأسئلة</option>
+                      ${availableQuizTypes.map(
+                        (t) => html`<option key=${t.id} value=${t.id}>${t.label}</option>`
+                      )}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quiz Content Area -->
+              <div className="flex justify-center">
+                ${quizFormat === 'exam25' && examFinished
+                  ? html`
+                      <div className="w-full max-w-4xl mx-auto space-y-6">
+                        <div className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-6 sm:p-8 text-center space-y-5">
+                          <div
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center"
+                          >
+                            <${Trophy} className="w-8 h-8" />
+                          </div>
+                          <div className="space-y-1">
+                            <h2 className="text-2xl font-bold">اكتمل الامتحان الشامل!</h2>
+                            <p className="text-sm text-slate-600">
+                              ${quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.8
+                                ? 'ممتاز جداً! (Sehr gut!) مستواك رائع'
+                                : quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.6
+                                ? 'جيد جداً! (Gut gemacht!) واصل التقدم'
+                                : 'بداية جيدة! (Weiter üben!) راجع البطاقات وحاول مجدداً'}
+                            </p>
+                          </div>
+                          <div
+                            style=${{ backgroundColor: THEME.lane }}
+                            className="inline-flex items-center gap-6 px-8 py-4 rounded-2xl"
+                          >
+                            <div className="text-center">
+                              <div className="text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
+                                ${quizStats.correct} / ${quizQuestions.length}
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">الدرجة النهائية</div>
+                            </div>
+                            <div className="w-px h-10 bg-black/[0.1]" />
+                            <div className="text-center">
+                              <div className="text-3xl font-bold font-mono" style=${{ color: THEME.accent }}>
+                                ${quizQuestions.length > 0
+                                  ? Math.round((quizStats.correct / quizQuestions.length) * 100)
+                                  : 0}%
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">النسبة المئوية</div>
+                            </div>
+                          </div>
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick=${handleResetQuiz}
+                              style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:opacity-95"
+                            >
+                              <${RotateCcw} className="w-4 h-4" />
+                              <span>بدء امتحان جديد (25 سؤال)</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        ${examHistory.length > 0 &&
+                        html`
+                          <div className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-5 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <${History} className="w-5 h-5" style=${{ color: THEME.primary }} />
+                              <h3 className="text-base font-bold">سجل درجات الامتحانات (${examHistory.length})</h3>
+                            </div>
+                            <div className="divide-y divide-black/[0.06]">
+                              ${examHistory.map(
+                                (h, idx) => html`
+                                  <div key=${h.id} className="py-2.5 flex items-center justify-between text-sm">
+                                    <div className="flex items-center gap-3">
+                                      <span
+                                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                        className="px-2.5 py-0.5 rounded-full text-xs font-bold"
+                                      >
+                                        #${examHistory.length - idx}
+                                      </span>
+                                      <span className="font-medium text-slate-700">${h.lesson}</span>
+                                      <span className="text-xs text-slate-400">${h.time}</span>
+                                    </div>
+                                    <div className="flex items-center gap-3 font-mono font-bold">
+                                      <span>${h.correct} / ${h.total}</span>
+                                      <span
+                                        style=${{
+                                          backgroundColor:
+                                            h.percentage >= 60 ? THEME.status.success.bg : THEME.status.danger.bg,
+                                          color:
+                                            h.percentage >= 60 ? THEME.status.success.fg : THEME.status.danger.fg,
+                                        }}
+                                        className="px-2.5 py-0.5 rounded-full text-xs"
+                                      >
+                                        ${h.percentage}%
+                                      </span>
+                                    </div>
+                                  </div>
+                                `
+                              )}
+                            </div>
+                          </div>
+                        `}
+                      </div>
+                    `
+                  : currentQuestion
+                  ? html`
+                      <div className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-4 sm:p-8 w-full max-w-4xl flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5">
+                          <span
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="px-3 py-1 rounded-full text-xs font-bold"
+                          >
+                            ${currentQuestion.item.lesson} • ${currentQuestion.item.category}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-mono text-slate-500">
+                              سؤال ${(currentQuestionIndex % quizQuestions.length) + 1} من ${quizQuestions.length}
+                            </span>
+                            <div
+                              style=${{ backgroundColor: THEME.lane }}
+                              className="flex items-center gap-2 px-3 py-1 rounded-xl text-xs font-semibold"
+                            >
+                              <span>النتيجة: ${quizStats.correct} / ${quizStats.total}</span>
+                              <span style=${{ color: THEME.accent }}>🔥 ${quizStats.streak}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick=${handleResetQuiz}
+                              title="إعادة الاختبار"
+                              className="p-1.5 rounded-xl border border-black/[0.1] bg-white hover:bg-black/[0.04] transition-colors"
+                            >
+                              <${RotateCcw} className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="text-sm sm:text-base font-medium text-slate-600 mb-3">
+                          ${currentQuestion.prompt}
+                        </p>
+
+                        <div style=${{ backgroundColor: THEME.lane }} className="p-5 sm:p-6 rounded-2xl text-center mb-6">
+                          ${currentQuestion.type === 'listening'
+                            ? html`
+                                <div className="flex items-center justify-center gap-3 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick=${() => {
+                                      const it = currentQuestion.item;
+                                      speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
+                                    }}
+                                    style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                    className="inline-flex items-center gap-2.5 px-5 sm:px-6 py-3.5 rounded-2xl text-sm sm:text-base font-bold shadow-sm hover:opacity-95 transition-opacity"
+                                  >
+                                    <${Volume2} className="w-5 h-5 sm:w-6 sm:h-6" />
+                                    <span>تشغيل الصوت بالألمانية</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => {
+                                      const it = currentQuestion.item;
+                                      speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.62);
+                                    }}
+                                    style=${{ backgroundColor: '#FFFFFF', color: THEME.fg }}
+                                    className="inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors"
+                                    title="استماع بسرعة بطيئة"
+                                  >
+                                    <span>🐢</span>
+                                    <span>استماع بطيء</span>
+                                  </button>
+                                </div>
+                              `
+                            : html`
+                                <div className="flex items-center justify-center gap-3 flex-wrap">
+                                  <div
+                                    dir=${currentQuestion.type === 'sentence' ? 'rtl' : 'ltr'}
+                                    className="text-2xl sm:text-4xl font-bold tracking-tight"
+                                  >
+                                    ${currentQuestion.target}
+                                  </div>
+                                  ${(currentQuestion.type !== 'sentence' || selectedAnswer !== null) &&
+                                  html`
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const it = currentQuestion.item;
+                                        const textToSpeak =
+                                          currentQuestion.type === 'sentence'
+                                            ? it.german
+                                            : currentQuestion.type === 'article' && selectedAnswer === null
+                                            ? it.german
+                                            : `${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`;
+                                        speakGerman(textToSpeak);
+                                      }}
+                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                      className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title="استماع للنطق بالألمانية"
+                                    >
+                                      <${Volume2} className="w-5 h-5" />
+                                    </button>
+                                  `}
+                                </div>
+                              `}
+                          ${currentQuestion.proposedMeaning &&
+                          html`
+                            <div className="mt-3 inline-block px-4 py-2 rounded-xl bg-white/85 border border-black/[0.08] text-base sm:text-lg font-bold text-teal-900">
+                              المعنى المقترح: ${currentQuestion.proposedMeaning}
+                            </div>
+                          `}
+                          ${currentQuestion.hintArabic &&
+                          html`
+                            <div className="mt-2 text-sm text-slate-600 font-medium">
+                              المعنى: ${currentQuestion.hintArabic}
+                            </div>
+                          `}
+                        </div>
+
+                        <!-- Multiple Choice Options -->
+                        ${(currentQuestion.type === 'meaning' ||
+                          currentQuestion.type === 'article' ||
+                          currentQuestion.type === 'truefalse' ||
+                          currentQuestion.type === 'missing' ||
+                          currentQuestion.type === 'listening') &&
+                        html`
+                          <div
+                            className=${`grid gap-3 ${
+                              currentQuestion.type === 'article'
+                                ? 'grid-cols-3'
+                                : currentQuestion.type === 'truefalse'
+                                ? 'grid-cols-2'
+                                : 'grid-cols-1 sm:grid-cols-2'
+                            }`}
+                          >
+                            ${currentQuestion.options.map((opt) => {
+                              const isSelected = selectedAnswer === opt;
+                              const isCorrectOpt = opt === currentQuestion.correctAnswer;
+                              let btnStyle = {
+                                backgroundColor: '#FFFFFF',
+                                borderColor: 'rgba(0,0,0,0.12)',
+                                color: THEME.fg,
+                              };
+                              if (selectedAnswer !== null) {
+                                if (isCorrectOpt) {
+                                  btnStyle = {
+                                    backgroundColor: THEME.status.success.bg,
+                                    borderColor: '#16A34A',
+                                    color: THEME.status.success.fg,
+                                  };
+                                } else if (isSelected) {
+                                  btnStyle = {
+                                    backgroundColor: THEME.status.danger.bg,
+                                    borderColor: '#DC2626',
+                                    color: THEME.status.danger.fg,
+                                  };
+                                }
+                              } else if (tfFollowUpActive && opt === 'خطأ') {
+                                btnStyle = {
+                                  backgroundColor: THEME.status.success.bg,
+                                  borderColor: '#16A34A',
+                                  color: THEME.status.success.fg,
+                                };
+                              }
+
+                              return html`
+                                <button
+                                  key=${opt}
+                                  type="button"
+                                  disabled=${selectedAnswer !== null || tfFollowUpActive}
+                                  onClick=${() => handleSelectOption(opt)}
+                                  style=${btnStyle}
+                                  dir=${currentQuestion.type === 'article' || currentQuestion.type === 'missing'
+                                    ? 'ltr'
+                                    : 'rtl'}
+                                  className="p-3.5 sm:p-4 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
+                                >
+                                  <span>${opt}</span>
+                                </button>
+                              `;
+                            })}
+                          </div>
+                        `}
+
+                        <!-- True/False Follow-Up Multiple Choice -->
+                        ${currentQuestion.type === 'truefalse' &&
+                        tfFollowUpActive &&
+                        html`
+                          <div className="mt-5 pt-5 border-t border-black/[0.08] space-y-3">
+                            <p className="text-sm font-bold text-teal-800">
+                              أحسنت! المعنى المقترح خاطئ. اختر المعنى الصحيح الآن:
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              ${currentQuestion.correctionOptions.map((opt) => {
+                                const isSelected = tfFollowUpAnswer === opt;
+                                const isCorrectOpt = opt === currentQuestion.trueMeaning;
+                                let btnStyle = {
+                                  backgroundColor: '#FFFFFF',
+                                  borderColor: 'rgba(0,0,0,0.12)',
+                                  color: THEME.fg,
+                                };
+                                if (tfFollowUpAnswer !== null) {
+                                  if (isCorrectOpt) {
+                                    btnStyle = {
+                                      backgroundColor: THEME.status.success.bg,
+                                      borderColor: '#16A34A',
+                                      color: THEME.status.success.fg,
+                                    };
+                                  } else if (isSelected) {
+                                    btnStyle = {
+                                      backgroundColor: THEME.status.danger.bg,
+                                      borderColor: '#DC2626',
+                                      color: THEME.status.danger.fg,
+                                    };
+                                  }
+                                }
+
+                                return html`
+                                  <button
+                                    key=${opt}
+                                    type="button"
+                                    disabled=${tfFollowUpAnswer !== null}
+                                    onClick=${() => handleSelectTfCorrection(opt)}
+                                    style=${btnStyle}
+                                    dir="rtl"
+                                    className="p-3.5 sm:p-4 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
+                                  >
+                                    <span>${opt}</span>
+                                  </button>
+                                `;
+                              })}
+                            </div>
+                          </div>
+                        `}
+
+                        <!-- Sentence Builder -->
+                        ${currentQuestion.type === 'sentence' &&
+                        html`
+                          <div className="space-y-4">
+                            <div
+                              dir="ltr"
+                              className="min-h-[64px] p-3 rounded-xl border-2 border-dashed border-black/[0.15] bg-slate-50 flex flex-wrap items-center gap-2"
+                            >
+                              ${builtTokens.length === 0
+                                ? html`
+                                    <span className="text-sm text-slate-400 mx-auto">
+                                      اضغط على الكلمات بالأسفل لترتيب الجملة هنا...
+                                    </span>
+                                  `
+                                : builtTokens.map(
+                                    (t) => html`
+                                      <button
+                                        key=${t.id}
+                                        type="button"
+                                        disabled=${selectedAnswer !== null}
+                                        onClick=${() => handleToggleToken(t)}
+                                        style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold shadow-xs hover:opacity-90 transition-opacity disabled:opacity-80"
+                                        title="اضغط لإزالة الكلمة"
+                                      >
+                                        <span>${t.text}</span>
+                                        ${selectedAnswer === null && html`<${X} className="w-3.5 h-3.5 opacity-90" />`}
+                                      </button>
+                                    `
+                                  )}
+                            </div>
+
+                            <div dir="ltr" className="flex flex-wrap justify-center gap-2">
+                              ${currentQuestion.tokens.map((t) => {
+                                const used = builtTokens.some((b) => b.id === t.id);
+                                return html`
+                                  <button
+                                    key=${t.id}
+                                    type="button"
+                                    disabled=${selectedAnswer !== null}
+                                    onClick=${() => handleToggleToken(t)}
+                                    className=${`px-3.5 py-2 rounded-xl border text-sm font-bold transition-all ${
+                                      used
+                                        ? 'bg-teal-50 border-teal-500 text-teal-800 ring-1 ring-teal-300 shadow-xs'
+                                        : 'bg-white border-black/[0.15] hover:border-teal-600 shadow-xs'
+                                    }`}
+                                    title=${used ? 'اضغط لإلغاء التحديد' : 'اضغط لإضافة الكلمة'}
+                                  >
+                                    <span>${t.text}</span>
+                                  </button>
+                                `;
+                              })}
+                            </div>
+
+                            ${selectedAnswer === null &&
+                            html`
+                              <div className="flex items-center justify-center gap-3 pt-2">
+                                <button
+                                  type="button"
+                                  disabled=${builtTokens.length === 0}
+                                  onClick=${handleCheckSentence}
+                                  style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                  className="px-6 py-2.5 rounded-xl text-sm font-bold disabled:opacity-40"
+                                >
+                                  <span>تحقق من الجملة</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled=${builtTokens.length === 0}
+                                  onClick=${() => setBuiltTokens([])}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border border-black/[0.12] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                                >
+                                  <${RotateCcw} className="w-4 h-4" />
+                                  <span>مسح الكل</span>
+                                </button>
+                              </div>
+                            `}
+                          </div>
+                        `}
+
+                        <!-- Instant Feedback & Goethe Expert Notes -->
+                        ${selectedAnswer !== null &&
+                        html`
+                          <div
+                            style=${{
+                              backgroundColor: isQuestionCorrect
+                                ? THEME.status.success.bg
+                                : THEME.status.danger.bg,
+                              color: isQuestionCorrect ? THEME.status.success.fg : THEME.status.danger.fg,
+                            }}
+                            className="mt-6 p-4 sm:p-5 rounded-2xl border border-black/[0.08] space-y-3"
+                          >
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
+                                ${isQuestionCorrect
+                                  ? html`<${CheckCircle2} className="w-5 h-5 shrink-0" />`
+                                  : html`<${XCircle} className="w-5 h-5 shrink-0" />`}
+                                <span>
+                                  ${isQuestionCorrect
+                                    ? currentQuestion.type === 'truefalse'
+                                      ? `إجابة صحيحة! أحسنت (المعنى: ${currentQuestion.trueMeaning})`
+                                      : 'إجابة صحيحة! أحسنت'
+                                    : currentQuestion.type === 'truefalse'
+                                    ? `إجابة غير صحيحة — الصواب: ${currentQuestion.correctAnswer} (المعنى الصحيح: ${currentQuestion.trueMeaning})`
+                                    : `إجابة غير صحيحة — الصواب: ${
+                                        currentQuestion.type === 'sentence'
+                                          ? currentQuestion.correctSentence
+                                          : currentQuestion.correctAnswer
+                                      }`}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="bg-white/90 text-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2 text-sm">
+                              ${currentQuestion.type === 'listening' &&
+                              html`
+                                <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-50 border border-black/[0.08] px-3.5 py-2.5 rounded-xl">
+                                  <span className="text-xs font-bold text-slate-600">النص بالألمانية:</span>
+                                  <span dir="ltr" className="text-lg sm:text-xl font-bold text-slate-900">
+                                    ${currentQuestion.item.articleKey
+                                      ? `${currentQuestion.item.articleKey} `
+                                      : ''}${currentQuestion.item.german}
+                                  </span>
+                                </div>
+                              `}
+
+                              <div className="flex items-center justify-between gap-2.5 flex-wrap bg-teal-50/90 border border-teal-200/80 px-3.5 py-2.5 rounded-xl">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <${Volume2} className="w-5 h-5 text-teal-700 shrink-0" />
+                                  <span className="font-bold text-xs sm:text-sm text-teal-950">
+                                    النطق الصوتي النموذجي:
+                                  </span>
+                                  <span dir="rtl" className="text-base sm:text-xl font-bold text-teal-900 tracking-wide">
+                                    ${renderPhoneticText(currentQuestion.item.ipa)}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick=${() => {
+                                    const it = currentQuestion.item;
+                                    speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`);
+                                  }}
+                                  style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-95 transition-opacity shrink-0"
+                                >
+                                  <${Volume2} className="w-4 h-4" />
+                                  <span>استمع</span>
+                                </button>
+                              </div>
+
+                              ${(currentQuestion.item.sheetPron || currentQuestion.item.sheetMeaning) &&
+                              html`
+                                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">
+                                  ${currentQuestion.item.sheetPron &&
+                                  html`
+                                    <span>
+                                      <strong>النطق في الورقة: </strong>
+                                      ${currentQuestion.item.sheetPron}
+                                    </span>
+                                  `}
+                                  ${currentQuestion.item.sheetMeaning &&
+                                  html`
+                                    <span>
+                                      <strong>المعنى في الورقة: </strong>
+                                      ${currentQuestion.item.sheetMeaning}
+                                    </span>
+                                  `}
+                                </div>
+                              `}
+
+                              ${currentQuestion.item.notes &&
+                              html`
+                                <div className="flex items-start gap-2">
+                                  <${Sparkles} className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                  <span>
+                                    <strong>ملاحظة المعلم: </strong>
+                                    ${currentQuestion.item.notes}
+                                  </span>
+                                </div>
+                              `}
+                            </div>
+
+                            <div className="flex justify-end pt-1">
+                              <button
+                                type="button"
+                                onClick=${handleNextQuestion}
+                                style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                              >
+                                <span>
+                                  ${quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
+                                    ? 'عرض النتيجة النهائية'
+                                    : 'السؤال التالي'}
+                                </span>
+                                <${ChevronLeft} className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        `}
+                      </div>
+                    `
+                  : html`
+                      <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08] w-full max-w-4xl flex-1">
+                        <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
+                        <p className="text-slate-600 font-medium">
+                          لا توجد أسئلة مطابقة لهذا الفلتر. جرّب اختيار "كل الدروس" أو "اختبار شامل".
+                        </p>
+                      </div>
+                    `}
+              </div>
+            </main>
+          `}
+
+          <!-- SECTION 2: SUMMARY, ANALYTICS & QUICK REVIEW -->
+          ${activeTab === 'summary' &&
+          html`
+            <main data-canvas-id="summary-section" className="space-y-4">
+              <!-- Layer 2: Controlling Filter Bar -->
+              <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
+                <div
+                  data-canvas-id="explorer-toolbar"
+                  className="flt-stick-inner flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs"
+                >
+                  <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
+                    <div className="relative flex-1 min-w-0 sm:max-w-xs">
+                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value=${searchQuery}
+                        onChange=${(e) => setSearchQuery(e.target.value)}
+                        placeholder="ابحث بالألمانية أو العربية..."
+                        className="w-full pr-9 pl-3 py-2 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setFlashcardMode(!flashcardMode);
+                        setRevealedCards({});
+                      }}
+                      style=${
+                        flashcardMode
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex sm:hidden items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                    >
+                      ${flashcardMode ? html`<${EyeOff} className="w-4 h-4" />` : html`<${Eye} className="w-4 h-4" />`}
+                      <span>مراجعة</span>
+                    </button>
+                  </div>
+
+                  <div className="flt-controls-row flex sm:flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                    <select
+                      value=${selectedLesson}
+                      onChange=${(e) => setSelectedLesson(e.target.value)}
+                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                    >
+                      <option value="الكل">كل الدروس (${availableLessons.length})</option>
+                      ${availableLessons.map(
+                        (l) => html`<option key=${l.name} value=${l.name}>${l.name} (${l.total})</option>`
+                      )}
+                    </select>
+
+                    <select
+                      value=${selectedCategory}
+                      onChange=${(e) => setSelectedCategory(e.target.value)}
+                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[175px] sm:max-w-[220px]"
+                    >
+                      <option value="الكل">كل التصنيفات (${availableCategories.length})</option>
+                      ${availableCategories.map(
+                        (c) => html`<option key=${c.name} value=${c.name}>${c.name} (${c.total})</option>`
+                      )}
+                    </select>
+
+                    <select
+                      value=${selectedArticleFilter}
+                      onChange=${(e) => setSelectedArticleFilter(e.target.value)}
+                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                    >
+                      <option value="الكل">كل الأدوات (${availableArticles.length})</option>
+                      ${availableArticles.map(
+                        (a) => html`<option key=${a.id} value=${a.id}>${a.label} (${a.total})</option>`
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="hidden sm:flex items-center gap-2.5 shrink-0">
+                    <span className="text-xs font-semibold text-slate-500">
+                      النتائج: ${filteredItems.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setFlashcardMode(!flashcardMode);
+                        setRevealedCards({});
+                      }}
+                      style=${
+                        flashcardMode
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      ${flashcardMode ? html`<${EyeOff} className="w-4 h-4" />` : html`<${Eye} className="w-4 h-4" />`}
+                      <span>وضع المراجعة السريعة</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Layer 1: Reading Context Strip (Pinned cleanly at top when scrolling down) -->
+              <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold">
+                <div className="truncate text-teal-950">
+                  <span>${summaryContextLabel}</span>
+                  <span className="mx-1.5 opacity-40">|</span>
+                  <span style=${{ color: THEME.primary }}>${filteredItems.length} بطاقة</span>
+                  ${flashcardMode && html`<span className="mr-2 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px]">مراجعة سريعة</span>`}
+                </div>
+                ${hasSummaryFilters &&
+                html`
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      setSearchQuery('');
+                      setSelectedLesson('الكل');
+                      setSelectedCategory('الكل');
+                      setSelectedArticleFilter('الكل');
+                    }}
+                    className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    مسح الفلاتر
+                  </button>
+                `}
+              </div>
+
+              <!-- Vocabulary Cards Grid -->
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                ${filteredItems.map((it) => {
+                  const artStyle = getArticleStyle(it.articleKey);
+                  const isRevealed = !flashcardMode || !!revealedCards[it.index_];
+
+                  return html`
+                    <div
+                      key=${it.index_}
+                      className="group bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[180px]"
+                          >
+                            ${it.category}
+                          </span>
+                          ${!it.articleKey &&
+                          html`
+                            <span
+                              style=${{ backgroundColor: artStyle.bg, color: artStyle.fg }}
+                              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0"
+                            >
+                              ${it.articleRaw || '—'}
+                            </span>
+                          `}
+                        </div>
+
+                        <div dir="ltr" className="flex items-center justify-between gap-2 pt-1">
+                          <div className="text-xl font-bold text-slate-900">
+                            ${it.articleKey &&
+                            html`
+                              <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
+                                ${it.articleKey}
+                              </span>
+                            `}
+                            ${it.german}
+                          </div>
+                          <button
+                            type="button"
+                            onClick=${() =>
+                              speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                            }
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
+                            title="استماع للنطق بالألمانية"
+                          >
+                            <${Volume2} className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        ${isRevealed
+                          ? html`
+                              <div className="space-y-1.5">
+                                <div className="text-base font-bold text-teal-800">${it.arabic}</div>
+                                ${it.ipa &&
+                                html`
+                                  <div
+                                    dir="rtl"
+                                    className="text-base font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1.5 rounded-lg tracking-wide"
+                                  >
+                                    ${renderPhoneticText(it.ipa)}
+                                  </div>
+                                `}
+                                ${(it.sheetPron || it.sheetMeaning) &&
+                                html`
+                                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                                    ${it.sheetPron && html`<span>نطق الورقة: ${it.sheetPron}</span>`}
+                                    ${it.sheetMeaning && html`<span>معنى الورقة: ${it.sheetMeaning}</span>`}
+                                  </div>
+                                `}
+                                ${it.notes &&
+                                html`
+                                  <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
+                                    ${it.notes}
+                                  </p>
+                                `}
+                              </div>
+                            `
+                          : html`
+                              <button
+                                type="button"
+                                onClick=${() => toggleRevealCard(it.index_)}
+                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                className="w-full py-2.5 rounded-xl text-xs font-bold mt-2"
+                              >
+                                اضغط لإظهار المعنى والنطق
+                              </button>
+                            `}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-xs text-slate-400">
+                        <span>${it.lesson}</span>
+                        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick=${() => openEditDrawer(it)}
+                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                            title="تعديل"
+                          >
+                            <${Pencil} className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick=${() => handleDeleteItem(it)}
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
+                            title="حذف"
+                          >
+                            <${Trash2} className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                })}
+              </div>
+            </main>
+          `}
+
+          <!-- SECTION 3: PHONETICS & ALPHABET -->
+          ${activeTab === 'phonetics' &&
+          html`
+            <main data-canvas-id="phonetics-section" className="space-y-4">
+              <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
+                <div className="flt-stick-inner flex flex-wrap items-center justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
+                  <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+                    <div className="relative min-w-[180px] flex-1 max-w-sm">
+                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value=${phoneticsSearch}
+                        onChange=${(e) => setPhoneticsSearch(e.target.value)}
+                        placeholder="ابحث عن حرف أو تركيب أو قاعدة..."
+                        className="w-full pr-9 pl-3 py-2 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+
+                    <div className="mobile-pill-strip">
+                      ${['الكل', ...phoneticsSections].map(
+                        (sec) => html`
+                          <button
+                            key=${sec}
+                            type="button"
+                            onClick=${() => setPhoneticsSection(sec)}
+                            style=${
+                              phoneticsSection === sec
+                                ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                : { backgroundColor: THEME.lane, color: THEME.fg }
+                            }
+                            className="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                          >
+                            <span>${sec}</span>
+                          </button>
+                        `
+                      )}
+                    </div>
+                  </div>
+
+                  <span className="text-xs font-semibold text-slate-500">
+                    النتائج: ${filteredPhonetics.length}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Reading Context Layer -->
+              <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-teal-950">
+                <span>الحروف والتراكيب الصوتية • ${phoneticsSection}</span>
+                <span style=${{ color: THEME.primary }}>${filteredPhonetics.length} عنصر</span>
+              </div>
+
+              ${filteredPhonetics.length === 0
+                ? html`
+                    <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08]">
+                      <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
+                      <p className="text-slate-600 font-medium">لا توجد حروف أو تراكيب صوتية مطابقة للبحث.</p>
+                    </div>
+                  `
+                : html`
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      ${filteredPhonetics.map((it) => {
+                        const speakLetter = it.symbol.split(/[\s/]+/)[0] || it.symbol;
+                        return html`
+                          <div
+                            key=${it.index_}
+                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                >
+                                  ${it.section}
+                                </span>
+                                ${it.ipaOrAlt &&
+                                it.ipaOrAlt !== '—' &&
+                                html`
+                                  <span
+                                    dir="ltr"
+                                    className="text-xs font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md"
+                                  >
+                                    ${it.ipaOrAlt}
+                                  </span>
+                                `}
+                              </div>
+
+                              <div dir="ltr" className="flex items-center justify-between gap-2 pt-1">
+                                <div className="text-2xl font-bold text-slate-900">${it.symbol}</div>
+                                <button
+                                  type="button"
+                                  onClick=${() => speakGerman(speakLetter)}
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                  className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
+                                  title="استماع لنطق الحرف"
+                                >
+                                  <${Volume2} className="w-4 h-4" />
+                                </button>
+                              </div>
+
+                              ${it.accuratePron &&
+                              html`
+                                <div
+                                  dir="rtl"
+                                  className="text-base font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-3 py-1.5 rounded-lg"
+                                >
+                                  ${renderPhoneticText(it.accuratePron)}
+                                </div>
+                              `}
+
+                              ${it.sheetPron &&
+                              html`
+                                <div className="text-xs text-slate-500">
+                                  <strong>النطق في الورقة: </strong>
+                                  ${it.sheetPron}
+                                </div>
+                              `}
+
+                              ${it.example &&
+                              html`
+                                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl">
+                                  <div className="text-xs font-semibold text-slate-800">
+                                    <span className="text-slate-500">مثال: </span>
+                                    ${it.example}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
+                                    style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                    className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                    title="استماع للمثال"
+                                  >
+                                    <${Volume2} className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              `}
+
+                              ${it.rules &&
+                              html`<p className="text-xs text-slate-600 leading-relaxed">${it.rules}</p>`}
+                            </div>
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  `}
+            </main>
+          `}
+
+          <!-- SECTION 4: LINGUISTIC NOTES & CORRECTIONS -->
+          ${activeTab === 'notes' &&
+          html`
+            <main data-canvas-id="notes-section" className="space-y-4">
+              <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
+                <div className="flt-stick-inner flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
+                  <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                    <select
+                      value=${notesLesson}
+                      onChange=${(e) => setNotesLesson(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-sm font-medium max-w-full"
+                    >
+                      <option value="الكل">كل الأقسام والدروس (${linguisticNotes.length})</option>
+                      ${notesLessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                    </select>
+                  </div>
+
+                  <span className="text-xs font-semibold text-slate-500">
+                    النتائج: ${filteredNotes.length}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Reading Context Layer -->
+              <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-teal-950">
+                <span className="truncate">فوائد وتصويبات لغوية • ${notesLesson}</span>
+                <span style=${{ color: THEME.primary }}>${filteredNotes.length} فائدة</span>
+              </div>
+
+              ${filteredNotes.length === 0
+                ? html`
+                    <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08]">
+                      <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
+                      <p className="text-slate-600 font-medium">لا توجد فوائد أو تصويبات مطابقة للبحث.</p>
+                    </div>
+                  `
+                : html`
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      ${filteredNotes.map(
+                        (it) => html`
+                          <div
+                            key=${it.index_}
+                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-5 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                >
+                                  ${it.lesson}
+                                </span>
+                              </div>
+
+                              <h3 className="text-base font-bold text-slate-900">${it.issue}</h3>
+
+                              ${it.originalNote &&
+                              html`
+                                <div
+                                  style=${{
+                                    backgroundColor: THEME.status.warning.bg,
+                                    color: THEME.status.warning.fg,
+                                  }}
+                                  className="text-xs font-medium px-3 py-2 rounded-xl"
+                                >
+                                  <strong>ما كُتب في الملاحظات: </strong>
+                                  ${it.originalNote}
+                                </div>
+                              `}
+
+                              ${it.correction &&
+                              html`<p className="text-sm text-slate-700 leading-relaxed">${it.correction}</p>`}
+                            </div>
+
+                            ${it.examples &&
+                            html`
+                              <div className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2">
+                                <div className="text-xs font-semibold text-teal-950">
+                                  <strong>أمثلة تطبيقية: </strong>
+                                  ${it.examples}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
+                                  style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                  className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                  title="استماع للأمثلة"
+                                >
+                                  <${Volume2} className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            `}
+                          </div>
+                        `
+                      )}
+                    </div>
+                  `}
+            </main>
+          `}
+
+          <!-- Slide-Over Inspector / CRUD Drawer -->
+          ${drawerOpen &&
+          html`
+            <div
+              className="fixed inset-0 z-50 bg-black/30 flex justify-end"
+              onClick=${() => setDrawerOpen(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                onClick=${(e) => e.stopPropagation()}
+                className="w-full max-w-md bg-white h-full shadow-2xl p-6 overflow-y-auto flex flex-col justify-between"
+              >
+                <form onSubmit=${handleSaveItem} className="space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-black/[0.08]">
+                    <h3 className="text-lg font-bold">
+                      ${editingItem ? 'تعديل المفردة / الجملة' : 'إضافة كلمة أو جملة جديدة'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick=${() => setDrawerOpen(false)}
+                      className="p-1.5 rounded-lg hover:bg-slate-100"
+                    >
+                      <${X} className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">الكلمة بالألمانية (Wort) *</label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      value=${formState.german}
+                      onChange=${(e) => setFormState({ ...formState, german: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">المعنى المعتمد بالعربية *</label>
+                    <input
+                      type="text"
+                      required
+                      value=${formState.arabic}
+                      onChange=${(e) => setFormState({ ...formState, arabic: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">أداة التعريف والنوع</label>
+                      <input
+                        type="text"
+                        value=${formState.article}
+                        onChange=${(e) => setFormState({ ...formState, article: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">التصنيف / القاعدة</label>
+                      <input
+                        type="text"
+                        value=${formState.category}
+                        onChange=${(e) => setFormState({ ...formState, category: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">النطق الصوتي النموذجي</label>
+                    <input
+                      type="text"
+                      dir="rtl"
+                      value=${formState.ipa}
+                      onChange=${(e) => setFormState({ ...formState, ipa: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm font-mono"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">النطق في الورقة</label>
+                      <input
+                        type="text"
+                        value=${formState.sheetPron}
+                        onChange=${(e) => setFormState({ ...formState, sheetPron: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">المعنى في الورقة</label>
+                      <input
+                        type="text"
+                        value=${formState.sheetMeaning}
+                        onChange=${(e) => setFormState({ ...formState, sheetMeaning: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">ملاحظات وتصويبات</label>
+                    <textarea
+                      rows=${3}
+                      value=${formState.notes}
+                      onChange=${(e) => setFormState({ ...formState, notes: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-4 border-t border-black/[0.08]">
+                    <button
+                      type="button"
+                      onClick=${() => setDrawerOpen(false)}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="submit"
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="px-5 py-2 rounded-xl text-sm font-bold shadow-sm"
+                    >
+                      حفظ التغييرات
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `}
+
+          <!-- Data Management / Sync & Backup Modal -->
+          ${dataModalOpen &&
+          html`
+            <div
+              className="fixed inset-0 z-50 bg-black/35 flex items-center justify-center p-4"
+              onClick=${() => setDataModalOpen(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                onClick=${(e) => e.stopPropagation()}
+                className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-black/[0.08]">
+                  <div className="flex items-center gap-2">
+                    <${Database} className="w-5 h-5" style=${{ color: THEME.primary }} />
+                    <h3 className="text-lg font-bold">المزامنة مع الشيت وإدارة البيانات</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick=${() => setDataModalOpen(false)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100"
+                  >
+                    <${X} className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <!-- Google Sheet Live Sync Card -->
+                <div style=${{ backgroundColor: THEME.lane }} className="p-3.5 rounded-xl space-y-2.5 text-xs text-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-teal-950">مزامنة Google Sheet التلقائية</span>
+                    <span
+                      style=${{
+                        backgroundColor:
+                          syncState.status === 'synced'
+                            ? THEME.status.success.bg
+                            : syncState.status === 'error'
+                            ? THEME.status.danger.bg
+                            : '#FFFFFF',
+                        color:
+                          syncState.status === 'synced'
+                            ? THEME.status.success.fg
+                            : syncState.status === 'error'
+                            ? THEME.status.danger.fg
+                            : THEME.primary,
+                      }}
+                      className="px-2.5 py-0.5 rounded-full font-bold text-[11px]"
+                    >
+                      ${syncState.status === 'syncing'
+                        ? 'جاري التحديث...'
+                        : syncState.status === 'synced'
+                        ? 'متزامن'
+                        : syncState.status === 'error'
+                        ? 'تعذر الاتصال'
+                        : 'وضع أوفلاين'}
+                    </span>
+                  </div>
+
+                  ${syncState.lastSyncedAt &&
+                  html`
+                    <div className="text-[11px] text-slate-600">
+                      آخر تحديث ناجح: ${new Intl.DateTimeFormat('ar-EG', {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      }).format(new Date(syncState.lastSyncedAt))}
+                    </div>
+                  `}
+
+                  ${syncState.error &&
+                  html`<div className="text-[11px] text-red-700 font-medium">${syncState.error}</div>`}
+
+                  <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
+                    <span className="font-semibold text-slate-800">تحديث تلقائي عند فتح التطبيق</span>
+                    <input
+                      type="checkbox"
+                      checked=${syncState.autoSync}
+                      onChange=${(e) => onToggleAutoSync(e.target.checked)}
+                      className="w-4 h-4 accent-teal-700"
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled=${syncState.status === 'syncing'}
+                      onClick=${() => onSyncNow(false)}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-60"
+                    >
+                      <${RefreshCw} className=${`w-3.5 h-3.5 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
+                      <span>تحديث الآن من الشيت</span>
+                    </button>
+                    <a
+                      href=${window.SheetSync.DEFAULT_SHEET_CONFIG.sheetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white border border-black/[0.1] text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <${ExternalLink} className="w-3.5 h-3.5" />
+                      <span>فتح الشيت</span>
+                    </a>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-black/[0.06]">
+                  <div><strong>المفردات والجمل:</strong> ${items.length}</div>
+                  <div><strong>الحروف الصوتية:</strong> ${phoneticsItems.length}</div>
+                  <div><strong>الفوائد اللغوية:</strong> ${linguisticNotes.length}</div>
+                  <div><strong>سجل الامتحانات:</strong> ${examHistory.length}</div>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      window.AppStorage.exportBackupJson(data, examHistory);
+                      showToast('تم تنزيل النسخة الاحتياطية (JSON)');
+                    }}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
+                  >
+                    <${Download} className="w-4 h-4" />
+                    <span>تصدير نسخة احتياطية (JSON)</span>
+                  </button>
+
+                  <input
+                    ref=${fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange=${handleImportFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick=${() => fileInputRef.current && fileInputRef.current.click()}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
+                  >
+                    <${Upload} className="w-4 h-4" />
+                    <span>استيراد نسخة احتياطية</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      if (
+                        window.confirm(
+                          'هل تريد استعادة النسخة المدمجة ومسح التعديلات المحلية؟ يمكنك التحديث بعدها من الشيت.'
+                        )
+                      ) {
+                        onResetSnapshot();
+                        setDataModalOpen(false);
+                        showToast('تمت إعادة الضبط بنجاح');
+                      }
+                    }}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-red-200 text-red-700 hover:bg-red-50"
+                  >
+                    <${RotateCcw} className="w-4 h-4" />
+                    <span>إعادة ضبط البيانات المحلية</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  function AppShell() {
+    const [dataset, setDataset] = useState(() => window.AppStorage.loadInitialData());
+    const [syncState, setSyncState] = useState(() => {
+      const meta = window.AppStorage.loadSyncMeta();
+      return {
+        status: meta.lastSyncedAt ? 'synced' : 'idle',
+        lastSyncedAt: meta.lastSyncedAt || null,
+        autoSync: meta.autoSync !== false,
+        error: null,
+      };
+    });
+    const [shellToast, setShellToast] = useState(null);
+    const lastSyncAttemptRef = useRef(0);
+
+    const flashShellToast = (msg) => {
+      setShellToast(msg);
+      setTimeout(() => setShellToast(null), 3500);
+    };
+
+    const countVocabRows = (sheets) => {
+      const vocabSheet = Array.isArray(sheets) ? sheets.find((s) => s.index_ === 1) : null;
+      return vocabSheet && Array.isArray(vocabSheet.data) ? vocabSheet.data.length : 0;
+    };
+
+    const syncFromSheet = async (silent = true) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSyncState((prev) => ({
+          ...prev,
+          status: 'offline',
+          error: silent ? null : 'أنت غير متصل بالإنترنت حالياً — يتم عرض آخر نسخة محفوظة.',
+        }));
+        if (!silent) flashShellToast('لا يوجد اتصال بالإنترنت — يتم عرض النسخة المحفوظة');
+        return;
+      }
+
+      lastSyncAttemptRef.current = Date.now();
+      setSyncState((prev) => ({ ...prev, status: 'syncing', error: null }));
+
+      try {
+        const freshSheets = await window.SheetSync.fetchLiveSheetData();
+        const localAdditions = window.AppStorage.loadLocalAdditions();
+        const merged = window.SheetSync.mergeLocalAdditions(freshSheets, localAdditions);
+
+        const prevCount = countVocabRows(dataset);
+        const nextCount = countVocabRows(merged);
+
+        setDataset(merged);
+        window.AppStorage.saveData(merged);
+
+        const nowIso = new Date().toISOString();
+        setSyncState((prev) => {
+          const next = { ...prev, status: 'synced', lastSyncedAt: nowIso, error: null };
+          window.AppStorage.saveSyncMeta({ autoSync: next.autoSync, lastSyncedAt: nowIso });
+          return next;
+        });
+
+        if (!silent) {
+          flashShellToast('تم التحديث بنجاح من Google Sheet ✓');
+        } else if (prevCount > 0 && nextCount > prevCount) {
+          const diff = nextCount - prevCount;
+          flashShellToast(`تم تحديث البيانات تلقائياً من الشيت (+${diff} صف جديد)`);
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : 'تعذر الاتصال بـ Google Sheet';
+        setSyncState((prev) => ({ ...prev, status: 'error', error: msg }));
+        if (!silent) flashShellToast('تعذر التحديث من Google Sheet');
+      }
+    };
+
+    // Auto-sync on initial open, tab return (after 60s), and network reconnect
+    useEffect(() => {
+      if (!syncState.autoSync) return;
+
+      syncFromSheet(true);
+
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible' && Date.now() - lastSyncAttemptRef.current > 60000) {
+          syncFromSheet(true);
+        }
+      };
+      const onOnline = () => syncFromSheet(true);
+
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('online', onOnline);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('online', onOnline);
+      };
+    }, [syncState.autoSync]);
+
+    const handleToggleAutoSync = (enabled) => {
+      setSyncState((prev) => {
+        window.AppStorage.saveSyncMeta({ autoSync: enabled, lastSyncedAt: prev.lastSyncedAt });
+        return { ...prev, autoSync: enabled };
+      });
+    };
+
+    const updateDataset = (updater) => {
+      setDataset((prev) => {
+        const next = updater(prev);
+        window.AppStorage.saveData(next);
+        return next;
+      });
+    };
+
+    const updateItem = (rangeIndex, rowIndex, rowArr) => {
+      updateDataset((prev) =>
+        prev.map((sheet) => {
+          if (sheet.index_ !== rangeIndex) return sheet;
+          return {
+            ...sheet,
+            data: sheet.data.map((r) => (r.index_ === rowIndex ? { ...r, row: [...rowArr] } : r)),
+          };
+        })
+      );
+    };
+
+    const insertItem = (rangeIndex, _afterIndex, rowArr) => {
+      if (rangeIndex === 1) {
+        const prevLocals = window.AppStorage.loadLocalAdditions();
+        window.AppStorage.saveLocalAdditions([...prevLocals, [...rowArr]]);
+      }
+      updateDataset((prev) =>
+        prev.map((sheet) => {
+          if (sheet.index_ !== rangeIndex) return sheet;
+          const maxIdx = sheet.data.reduce((m, r) => (r.index_ > m ? r.index_ : m), -1);
+          return {
+            ...sheet,
+            data: [...sheet.data, { index_: maxIdx + 1, row: [...rowArr], _localOnly: true }],
+          };
+        })
+      );
+    };
+
+    const deleteItem = (rangeIndex, rowIndex) => {
+      updateDataset((prev) =>
+        prev.map((sheet) => {
+          if (sheet.index_ !== rangeIndex) return sheet;
+          return {
+            ...sheet,
+            data: sheet.data.filter((r) => r.index_ !== rowIndex),
+          };
+        })
+      );
+    };
+
+    const handleResetSnapshot = () => {
+      const fresh = window.AppStorage.resetToSnapshot();
+      setDataset(fresh);
+    };
+
+    const handleImportBackup = (newData) => {
+      window.AppStorage.saveData(newData);
+      setDataset(newData);
+    };
+
+    return html`
+      <${React.Fragment}>
+        ${shellToast &&
+        html`
+          <div
+            style=${{ backgroundColor: THEME.primary, color: '#FFFFFF' }}
+            className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2"
+          >
+            <${CheckCircle2} className="w-4 h-4 text-emerald-200" />
+            <span>${shellToast}</span>
+          </div>
+        `}
+        <${App}
+          data=${dataset}
+          updateItem=${updateItem}
+          deleteItem=${deleteItem}
+          insertItem=${insertItem}
+          onResetSnapshot=${handleResetSnapshot}
+          onImportBackup=${handleImportBackup}
+          syncState=${syncState}
+          onSyncNow=${syncFromSheet}
+          onToggleAutoSync=${handleToggleAutoSync}
+        />
+      </${React.Fragment}>
+    `;
+  }
+
+  const rootEl = document.getElementById('root');
+  if (rootEl) {
+    const root = window.ReactDOM.createRoot(rootEl);
+    root.render(React.createElement(AppShell));
+  }
+})();

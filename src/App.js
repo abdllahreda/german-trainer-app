@@ -3418,7 +3418,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.3'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.4'})</span>
                   </button>
 
                   <button
@@ -3532,6 +3532,13 @@
       return vocabSheet && Array.isArray(vocabSheet.data) ? vocabSheet.data.length : 0;
     };
 
+    const handleInvalidPinDetected = () => {
+      window.AppStorage.saveCloudPin('');
+      setCloudPin('');
+      cloudPinRef.current = '';
+      flashShellToast('الرمز السري تغيّر — أدخل الرمز الجديد لتفعيل الحفظ السحابي');
+    };
+
     const pushCloudMistakes = (nextMap) => {
       const pin = cloudPinRef.current;
       if (!pin || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
@@ -3542,7 +3549,7 @@
           await window.SheetSync.postCloudAction('save_mistakes', { mistakes: nextMap }, pin);
         } catch (err) {
           if (err && String(err.message) === 'INVALID_PIN') {
-            flashShellToast('الرمز السري للحفظ السحابي غير صحيح — يرجى مراجعته');
+            handleInvalidPinDetected();
           }
         } finally {
           setCloudSaving(false);
@@ -3557,7 +3564,9 @@
       try {
         await window.SheetSync.postCloudAction('save_exams', { examHistory: nextHistory }, pin);
       } catch (err) {
-        // Silently keep local copy until next sync
+        if (err && String(err.message) === 'INVALID_PIN') {
+          handleInvalidPinDetected();
+        }
       } finally {
         setCloudSaving(false);
       }

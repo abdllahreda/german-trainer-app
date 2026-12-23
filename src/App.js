@@ -30,6 +30,7 @@
     Target,
     Flag,
     Play,
+    Keyboard,
   } = window.AppIcons;
 
   const THEME = {
@@ -105,6 +106,92 @@
     return copy;
   }
 
+  // Smart German Writing / Dictation Evaluator
+  const GERMAN_SPECIAL_KEYS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
+
+  function cleanGermanCompare(str) {
+    return String(str || '')
+      .trim()
+      .replace(/[؟?!.,;:]+$/g, '')
+      .replace(/\s+/g, ' ');
+  }
+
+  function stripGermanSpecials(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/ä/g, 'a')
+      .replace(/ö/g, 'o')
+      .replace(/ü/g, 'u')
+      .replace(/ß/g, 'ss');
+  }
+
+  function evaluateGermanWriting(rawInput, item) {
+    const userClean = cleanGermanCompare(rawInput);
+    const targetWord = cleanGermanCompare(item.german);
+    const targetWithArt = item.articleKey ? `${item.articleKey} ${targetWord}` : targetWord;
+
+    if (!userClean) {
+      return { isCorrect: false, revealed: true, note: null, expected: targetWithArt };
+    }
+
+    // 1. Exact match (with or without article)
+    if (userClean === targetWord || userClean === targetWithArt) {
+      return { isCorrect: true, capTip: false, note: null, expected: targetWithArt };
+    }
+
+    // 2. Case-insensitive match (check Großschreibung for capitalized nouns)
+    const uLow = userClean.toLowerCase();
+    const wLow = targetWord.toLowerCase();
+    const aLow = targetWithArt.toLowerCase();
+    if (uLow === wLow || uLow === aLow) {
+      const startsUpper = /^[A-ZÄÖÜ]/.test(targetWord);
+      const userNounPart = uLow === aLow && item.articleKey ? userClean.slice(item.articleKey.length + 1) : userClean;
+      const missedCapital = startsUpper && userNounPart && !/^[A-ZÄÖÜ]/.test(userNounPart);
+      return {
+        isCorrect: true,
+        capTip: missedCapital,
+        note: missedCapital
+          ? `تذكير مهم (Großschreibung): إجابتك صحيحة، لكن الأسماء في الألمانية تبدأ دائماً بحرف كبير: ${targetWithArt}`
+          : null,
+        expected: targetWithArt,
+      };
+    }
+
+    // 3. Correct noun spelling, wrong article (e.g., "die Apfel" instead of "der Apfel")
+    if (item.articleKey) {
+      const artMatch = userClean.match(/^(der|die|das)\s+(.+)$/i);
+      if (artMatch && artMatch[2].toLowerCase() === wLow && artMatch[1].toLowerCase() !== item.articleKey) {
+        return {
+          isCorrect: false,
+          note: `كتابة الكلمة صحيحة، لكن أداة التعريف غير صحيحة! الصواب: ${targetWithArt}`,
+          expected: targetWithArt,
+        };
+      }
+    }
+
+    // 4. Missed Umlaut / Eszett
+    const uStrip = stripGermanSpecials(userClean);
+    if (uStrip === stripGermanSpecials(targetWord) || uStrip === stripGermanSpecials(targetWithArt)) {
+      return {
+        isCorrect: false,
+        note: `انتبه لحروف الإمالة (ä / ö / ü / ß)! استخدم شريط الحروف الألمانية بالأسفل — الصواب: ${targetWithArt}`,
+        expected: targetWithArt,
+      };
+    }
+
+    return { isCorrect: false, note: null, expected: targetWithArt };
+  }
+
+  function buildWritingHint(item) {
+    const word = cleanGermanCompare(item.german);
+    if (!word) return '';
+    const maskedWords = word.split(' ').map((w) => {
+      if (w.length <= 1) return w;
+      return `${w[0]}${'_'.repeat(Math.min(w.length - 1, 8))}`;
+    });
+    return `${item.articleKey ? `${item.articleKey} ` : ''}${maskedWords.join(' ')}`;
+  }
+
   // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
   function renderPhoneticText(text) {
     if (!text) return '—';
@@ -155,6 +242,10 @@
     const [tfFollowUpActive, setTfFollowUpActive] = useState(false);
     const [tfFollowUpAnswer, setTfFollowUpAnswer] = useState(null);
     const [builtTokens, setBuiltTokens] = useState([]);
+    const [writingInput, setWritingInput] = useState('');
+    const [writingResult, setWritingResult] = useState(null);
+    const [writingHintShown, setWritingHintShown] = useState(false);
+    const writingInputRef = useRef(null);
     const [quizStats, setQuizStats] = useState({ correct: 0, total: 0, streak: 0 });
     const [quizSeed, setQuizSeed] = useState(1);
     const [examFinished, setExamFinished] = useState(false);
@@ -783,6 +874,27 @@
         }
       }
 
+      // 7. Writing & Dictation (Schreiben) questions
+      if (quizQuestionType === 'الكل' || quizQuestionType === 'writing') {
+        const writingPool = pool.filter((it) => {
+          if (!it.german || !it.arabic || it.arabic === '—' || it.german.includes('...')) return false;
+          const wordCount = it.german.trim().split(/\s+/).length;
+          return wordCount >= 1 && wordCount <= 5;
+        });
+        for (const it of writingPool) {
+          candidates.push({
+            id: `w-${it.index_}-${quizSeed}`,
+            type: 'writing',
+            item: it,
+            prompt: it.articleKey
+              ? 'اكتب الكلمة بالألمانية (مع أو بدون أداة التعريف، ويمكنك الاستماع كإملاء):'
+              : 'اكتب الكلمة أو العبارة بالألمانية (ويمكنك الاستماع للنطق كإملاء):',
+            target: it.arabic,
+            correctAnswer: it.articleKey ? `${it.articleKey} ${it.german}` : it.german,
+          });
+        }
+      }
+
       const shuffled = shuffleArray(candidates);
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
     }, [
@@ -797,6 +909,12 @@
 
     const currentQuestion =
       quizQuestions.length > 0 ? quizQuestions[currentQuestionIndex % quizQuestions.length] : null;
+
+    useEffect(() => {
+      setWritingInput('');
+      setWritingResult(null);
+      setWritingHintShown(false);
+    }, [currentQuestion ? currentQuestion.id : null]);
 
     const recordQuizMistakeOutcome = (question, isCorrect) => {
       if (!question || !question.item) return;
@@ -837,6 +955,9 @@
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
+      setWritingInput('');
+      setWritingResult(null);
+      setWritingHintShown(false);
       setLastMistakeEvent(null);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
@@ -905,6 +1026,53 @@
       }));
     };
 
+    const handleInsertGermanChar = (ch) => {
+      if (selectedAnswer !== null) return;
+      const inputEl = writingInputRef.current;
+      if (inputEl && typeof inputEl.selectionStart === 'number') {
+        const start = inputEl.selectionStart;
+        const end = inputEl.selectionEnd;
+        const nextVal = writingInput.slice(0, start) + ch + writingInput.slice(end);
+        setWritingInput(nextVal);
+        setTimeout(() => {
+          try {
+            inputEl.focus();
+            inputEl.setSelectionRange(start + ch.length, start + ch.length);
+          } catch (e) {}
+        }, 0);
+      } else {
+        setWritingInput((prev) => prev + ch);
+      }
+    };
+
+    const handleCheckWriting = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      if (!currentQuestion || selectedAnswer !== null) return;
+      if (!writingInput.trim()) return;
+      const evalRes = evaluateGermanWriting(writingInput, currentQuestion.item);
+      setWritingResult(evalRes);
+      setSelectedAnswer(writingInput.trim());
+      recordQuizMistakeOutcome(currentQuestion, evalRes.isCorrect);
+      setQuizStats((prev) => ({
+        correct: prev.correct + (evalRes.isCorrect ? 1 : 0),
+        total: prev.total + 1,
+        streak: evalRes.isCorrect ? prev.streak + 1 : 0,
+      }));
+    };
+
+    const handleRevealWriting = () => {
+      if (!currentQuestion || selectedAnswer !== null) return;
+      const evalRes = evaluateGermanWriting('', currentQuestion.item);
+      setWritingResult(evalRes);
+      setSelectedAnswer('—');
+      recordQuizMistakeOutcome(currentQuestion, false);
+      setQuizStats((prev) => ({
+        correct: prev.correct,
+        total: prev.total + 1,
+        streak: 0,
+      }));
+    };
+
     const handleNextQuestion = () => {
       if (quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length) {
         const totalQ = quizQuestions.length;
@@ -936,6 +1104,9 @@
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
+      setWritingInput('');
+      setWritingResult(null);
+      setWritingHintShown(false);
       setLastMistakeEvent(null);
       setCurrentQuestionIndex((prev) => prev + 1);
     };
@@ -948,6 +1119,9 @@
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
+      setWritingInput('');
+      setWritingResult(null);
+      setWritingHintShown(false);
       setLastMistakeEvent(null);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
@@ -1080,11 +1254,14 @@
       if (currentQuestion.type === 'sentence') {
         return selectedAnswer.toLowerCase() === currentQuestion.correctSentence.toLowerCase();
       }
+      if (currentQuestion.type === 'writing') {
+        return Boolean(writingResult && writingResult.isCorrect);
+      }
       if (currentQuestion.type === 'truefalse' && tfFollowUpActive) {
         return tfFollowUpAnswer === currentQuestion.trueMeaning;
       }
       return selectedAnswer === currentQuestion.correctAnswer;
-    }, [selectedAnswer, currentQuestion, tfFollowUpActive, tfFollowUpAnswer]);
+    }, [selectedAnswer, currentQuestion, tfFollowUpActive, tfFollowUpAnswer, writingResult]);
 
     const { availableLessons, availableCategories, availableArticles } = useMemo(() => {
       const q = searchQuery.trim().toLowerCase();
@@ -1186,6 +1363,11 @@
           return it.isSentence && len >= 3 && !it.german.includes('...');
         }
         if (qType === 'listening') return Boolean(it.german && it.arabic && it.arabic !== '—');
+        if (qType === 'writing') {
+          if (!it.german || !it.arabic || it.arabic === '—' || it.german.includes('...')) return false;
+          const len = it.german.trim().split(/\s+/).length;
+          return len >= 1 && len <= 5;
+        }
         return true;
       };
 
@@ -1216,6 +1398,7 @@
         { id: 'truefalse', label: 'صح وخطأ' },
         { id: 'missing', label: 'أكمل الجملة' },
         { id: 'listening', label: 'استماع وفهم' },
+        { id: 'writing', label: 'كتابة وإملاء (Schreiben)' },
       ];
       const nextTypes = typeDefs
         .map((t) => {
@@ -1753,6 +1936,51 @@
                                   </button>
                                 </div>
                               `
+                            : currentQuestion.type === 'writing'
+                            ? html`
+                                <div className="space-y-3">
+                                  <div dir="rtl" className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900">
+                                    ${currentQuestion.target}
+                                  </div>
+                                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const it = currentQuestion.item;
+                                        speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
+                                      }}
+                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors"
+                                      title="استماع للنطق بالألمانية (إملاء سمعي)"
+                                    >
+                                      <${Volume2} className="w-4 h-4" />
+                                      <span>استماع للإملاء</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const it = currentQuestion.item;
+                                        speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.6);
+                                      }}
+                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.fg }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-slate-50 transition-colors"
+                                    >
+                                      <span>🐢</span>
+                                      <span>بطيء</span>
+                                    </button>
+                                  </div>
+                                  ${writingHintShown &&
+                                  selectedAnswer === null &&
+                                  html`
+                                    <div
+                                      dir="ltr"
+                                      className="inline-block px-4 py-1.5 rounded-xl bg-white/90 border border-teal-200 font-mono text-base sm:text-lg font-bold tracking-widest text-teal-900"
+                                    >
+                                      ${buildWritingHint(currentQuestion.item)}
+                                    </div>
+                                  `}
+                                </div>
+                              `
                             : html`
                                 <div className="flex items-center justify-center gap-3 flex-wrap">
                                   <div
@@ -1994,6 +2222,81 @@
                           </div>
                         `}
 
+                        <!-- Writing & Dictation Input (Schreiben) -->
+                        ${currentQuestion.type === 'writing' &&
+                        html`
+                          <form onSubmit=${handleCheckWriting} className="space-y-4">
+                            <div className="relative">
+                              <input
+                                ref=${writingInputRef}
+                                type="text"
+                                dir="ltr"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck=${false}
+                                disabled=${selectedAnswer !== null}
+                                value=${writingInput}
+                                onChange=${(e) => setWritingInput(e.target.value)}
+                                placeholder=${currentQuestion.item.articleKey
+                                  ? 'مثال: Apfel أو der Apfel...'
+                                  : 'اكتب الكلمة بالألمانية هنا...'}
+                                className="w-full px-4 py-3.5 rounded-2xl border-2 border-black/[0.14] bg-white text-lg sm:text-2xl font-bold text-center text-slate-900 focus:outline-none focus:border-teal-600 disabled:bg-slate-50 disabled:text-slate-600"
+                              />
+                            </div>
+
+                            <!-- German Special Characters Bar (ä ö ü ß Ä Ö Ü) -->
+                            ${selectedAnswer === null &&
+                            html`
+                              <div dir="ltr" className="flex items-center justify-center flex-wrap gap-1.5 sm:gap-2">
+                                ${GERMAN_SPECIAL_KEYS.map(
+                                  (ch) => html`
+                                    <button
+                                      key=${ch}
+                                      type="button"
+                                      onMouseDown=${(e) => e.preventDefault()}
+                                      onClick=${() => handleInsertGermanChar(ch)}
+                                      style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                      className="min-w-[40px] sm:min-w-[44px] h-10 sm:h-11 px-2.5 rounded-xl border border-teal-200/80 text-base sm:text-lg font-bold hover:bg-teal-100 active:scale-95 transition-all shadow-xs"
+                                      title=${`إدراج الحرف ${ch}`}
+                                    >
+                                      ${ch}
+                                    </button>
+                                  `
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-center flex-wrap gap-2.5 pt-1">
+                                <button
+                                  type="submit"
+                                  disabled=${!writingInput.trim()}
+                                  style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-40"
+                                >
+                                  <${Keyboard} className="w-4 h-4" />
+                                  <span>تحقق من الإملاء</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick=${() => setWritingHintShown(true)}
+                                  disabled=${writingHintShown}
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                  className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold hover:bg-teal-100 disabled:opacity-40"
+                                >
+                                  تلميح الحرف الأول
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick=${handleRevealWriting}
+                                  className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-black/[0.12] bg-white text-slate-600 hover:bg-slate-50"
+                                >
+                                  إظهار الإجابة
+                                </button>
+                              </div>
+                            `}
+                          </form>
+                        `}
+
                         <!-- Instant Feedback & Goethe Expert Notes -->
                         ${selectedAnswer !== null &&
                         html`
@@ -2048,10 +2351,25 @@
                             </div>
 
                             <div className="bg-white/90 text-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2 text-sm">
-                              ${currentQuestion.type === 'listening' &&
+                              ${currentQuestion.type === 'writing' &&
+                              writingResult &&
+                              writingResult.note &&
+                              html`
+                                <div
+                                  style=${{
+                                    backgroundColor: THEME.status.warning.bg,
+                                    color: THEME.status.warning.fg,
+                                  }}
+                                  className="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold"
+                                >
+                                  💡 ${writingResult.note}
+                                </div>
+                              `}
+
+                              ${(currentQuestion.type === 'listening' || currentQuestion.type === 'writing') &&
                               html`
                                 <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-50 border border-black/[0.08] px-3.5 py-2.5 rounded-xl">
-                                  <span className="text-xs font-bold text-slate-600">النص بالألمانية:</span>
+                                  <span className="text-xs font-bold text-slate-600">الكتابة الصحيحة بالألمانية:</span>
                                   <span dir="ltr" className="text-lg sm:text-xl font-bold text-slate-900">
                                     ${currentQuestion.item.articleKey
                                       ? `${currentQuestion.item.articleKey} `
@@ -3418,7 +3736,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.4'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.5'})</span>
                   </button>
 
                   <button

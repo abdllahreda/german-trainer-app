@@ -8,6 +8,7 @@
     truefalse: 'صح وخطأ',
     missing: 'أكمل الجملة',
     listening: 'استماع وفهم',
+    writing: 'كتابة وإملاء',
     manual: 'مضافة يدوياً',
   };
 

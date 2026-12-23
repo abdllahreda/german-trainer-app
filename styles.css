@@ -252,6 +252,20 @@ html[data-theme='dark'] .note-floating-popover {
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
 }
 
+/* Flexible content-driven Summary cards (2, 3, 4, or 5 per row on laptop/tablet; crisp full-width on portrait mobile) */
+.vocab-flex-card {
+  flex: 1 1 var(--card-basis, 250px);
+  min-width: 0;
+  max-width: 580px;
+}
+
+@media (max-width: 640px) {
+  .vocab-flex-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+}
+
 /* =========================================================
    Dark Mode (Deep Forest Mint) — High-Contrast Eye Comfort
    ========================================================= */

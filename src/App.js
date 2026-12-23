@@ -235,6 +235,19 @@
     return 'text-sm sm:text-lg leading-relaxed';
   }
 
+  // Flexible width tier for Summary cards so short words pack 4-5 per row and long sentences get 2-3 per row
+  function getFlexCardBasis(item, showAllDetails) {
+    if (showAllDetails) return '340px';
+    const germanLen = `${item.articleKey ? `${item.articleKey} ` : ''}${item.german || ''}`.trim().length;
+    const arabicLen = String(item.arabic || '').trim().length;
+    const ipaLen = String(item.ipa || '').trim().length;
+    const weight = Math.max(germanLen * 1.15, arabicLen * 0.95, ipaLen * 0.72);
+    if (weight <= 18) return '208px'; // 5 cards/row on 1280px
+    if (weight <= 28) return '262px'; // 4 cards/row on 1280px
+    if (weight <= 44) return '350px'; // 3 cards/row on 1280px
+    return '470px'; // 2 cards/row on 1280px for long sentences
+  }
+
   // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
   function renderPhoneticText(text) {
     if (!text) return '—';
@@ -1329,11 +1342,14 @@
       setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
     };
 
-    const computePopoverFlipUp = (el) => {
-      if (!el || typeof window === 'undefined') return false;
+    const computePopoverPlacement = (el) => {
+      if (!el || typeof window === 'undefined') return { flipUp: false, alignRight: false };
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || document.documentElement.clientHeight;
-      return vh - rect.bottom < 190;
+      const vw = window.innerWidth || document.documentElement.clientWidth;
+      const flipUp = vh - rect.bottom < 190;
+      const alignRight = rect.left + 296 > vw - 12;
+      return { flipUp, alignRight };
     };
 
     // Close pinned note popover when clicking anywhere outside
@@ -3332,14 +3348,8 @@
                 `}
               </div>
 
-              <!-- Vocabulary Cards Grid (High-density scannable layout: 6-9 cards on laptop, 3-4 on iPhone) -->
-              <div
-                className=${`grid gap-2.5 sm:gap-3 ${
-                  showAllCardDetails
-                    ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
-                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                }`}
-              >
+              <!-- Vocabulary Cards Flex Grid (Flexible content-based widths: 2, 3, 4, or 5 cards per row!) -->
+              <div className="flex flex-wrap gap-2.5">
                 ${filteredItems.map((it) => {
                   const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
@@ -3347,11 +3357,13 @@
                   const isPopoverOpen = !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                   const mKey = window.MistakeBank.getItemKey(it);
                   const isFlagged = activeMistakeKeySet.has(mKey);
+                  const cardBasis = getFlexCardBasis(it, showAllCardDetails);
 
                   return html`
                     <div
                       key=${it.index_}
-                      className=${`group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow ${
+                      style=${{ '--card-basis': cardBasis }}
+                      className=${`vocab-flex-card group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow ${
                         isPopoverOpen ? 'z-30' : 'hover:z-20'
                       }`}
                     >
@@ -3466,11 +3478,11 @@
                                   <div
                                     className="relative shrink-0"
                                     onMouseEnter=${(e) => {
-                                      const flipUp = computePopoverFlipUp(e.currentTarget);
+                                      const pos = computePopoverPlacement(e.currentTarget);
                                       setActiveNotePopover((prev) =>
                                         prev && prev.idx === it.index_ && prev.pinned
                                           ? prev
-                                          : { idx: it.index_, flipUp, pinned: false }
+                                          : { idx: it.index_, ...pos, pinned: false }
                                       );
                                     }}
                                     onMouseLeave=${() => {
@@ -3483,11 +3495,11 @@
                                       type="button"
                                       onClick=${(e) => {
                                         e.stopPropagation();
-                                        const flipUp = computePopoverFlipUp(e.currentTarget);
+                                        const pos = computePopoverPlacement(e.currentTarget);
                                         setActiveNotePopover((prev) =>
                                           prev && prev.idx === it.index_ && prev.pinned
                                             ? null
-                                            : { idx: it.index_, flipUp, pinned: true }
+                                            : { idx: it.index_, ...pos, pinned: true }
                                         );
                                       }}
                                       style=${
@@ -3510,7 +3522,9 @@
                                           backgroundColor: THEME.card,
                                           borderColor: THEME.primary,
                                         }}
-                                        className=${`note-floating-popover absolute left-0 ${
+                                        className=${`note-floating-popover absolute ${
+                                          activeNotePopover.alignRight ? 'right-0' : 'left-0'
+                                        } ${
                                           activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
                                         } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-1.5`}
                                       >
@@ -4399,7 +4413,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.13'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.14'})</span>
                   </button>
 
                   <button

@@ -186,8 +186,8 @@ body {
   }
 
   .flt-stick-inner {
-    padding: 0.625rem 0.75rem !important;
-    gap: 0.5rem !important;
+    padding: 0.5rem 0.625rem !important;
+    gap: 0.375rem !important;
   }
 
   .flt-controls-row {

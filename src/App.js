@@ -226,6 +226,15 @@
     return `${item.articleKey ? `${item.articleKey} ` : ''}${maskedWords.join(' ')}`;
   }
 
+  // Dynamic font size for question target text so short words look bold and long sentences never bloat the box
+  function getTargetFontClass(text) {
+    const len = String(text || '').trim().length;
+    if (len <= 14) return 'text-2xl sm:text-3xl leading-tight';
+    if (len <= 28) return 'text-xl sm:text-2xl leading-snug';
+    if (len <= 48) return 'text-base sm:text-xl leading-snug';
+    return 'text-sm sm:text-lg leading-relaxed';
+  }
+
   // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
   function renderPhoneticText(text) {
     if (!text) return '—';
@@ -1726,31 +1735,35 @@
           ref=${headerRef}
           className=${`ctrl-stick-wrap ${controlsHidden ? 'is-hidden' : ''} ${isScrolled ? 'is-scrolled' : ''}`}
         >
-          <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-3 sm:py-4">
+          <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-2 sm:py-2.5">
             <header
               data-canvas-id="header-bar"
-              className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-3"
+              className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-2"
             >
               <div className="flex items-center justify-between gap-2 min-w-0">
-                <div data-canvas-id="header-title-group" className="flex flex-col gap-0.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                <div data-canvas-id="header-title-group" className="flex flex-col gap-0 min-w-0 flex-1">
+                  <div className="hidden sm:flex items-center gap-2">
                     <span
                       style=${{ color: THEME.primary }}
-                      className="font-mono text-[11px] sm:text-xs tracking-wider uppercase font-semibold whitespace-nowrap"
+                      className="font-mono text-[11px] tracking-wider uppercase font-semibold whitespace-nowrap"
                     >
-                      <span className="hidden sm:inline">GOETHE-INSTITUT STYLE • A1</span>
-                      <span className="sm:hidden">GOETHE • A1</span>
+                      GOETHE-INSTITUT STYLE • A1
                     </span>
-                    <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-full bg-black/[0.05] text-slate-700 font-medium whitespace-nowrap">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-black/[0.05] text-slate-700 font-medium whitespace-nowrap">
                       ${items.length} مفردة وجملة
                     </span>
                   </div>
-                  <h1
-                    style=${{ fontFamily: THEME.fontHeading }}
-                    className="text-base sm:text-2xl font-bold tracking-tight truncate"
-                  >
-                    مدرب اللغة الألمانية التفاعلي
-                  </h1>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h1
+                      style=${{ fontFamily: THEME.fontHeading }}
+                      className="text-base sm:text-xl font-bold tracking-tight truncate"
+                    >
+                      مدرب اللغة الألمانية التفاعلي
+                    </h1>
+                    <span className="sm:hidden text-[10px] px-1.5 py-0.5 rounded-full bg-black/[0.06] text-slate-600 font-semibold whitespace-nowrap shrink-0">
+                      ${items.length}
+                    </span>
+                  </div>
                 </div>
 
                 <!-- Compact actions beside title on < 2xl screens -->
@@ -1903,18 +1916,18 @@
           </div>
         </div>
 
-        <div data-canvas-id="main-container" className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-4 sm:py-6 sticky-safe-container">
+        <div data-canvas-id="main-container" className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-2.5 sm:py-4 sticky-safe-container">
           <!-- SECTION 1: INTERACTIVE QUIZ -->
           ${activeTab === 'quiz' &&
           html`
-            <main data-canvas-id="quiz-section" className="space-y-5 sm:space-y-6">
+            <main data-canvas-id="quiz-section" className="space-y-2.5 sm:space-y-3.5">
               <!-- Sticky Quiz Controls Row -->
               <div
                 className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}
               >
                 <div
                   data-canvas-id="quiz-controls-row"
-                  className="flt-stick-inner flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-black/[0.08] shadow-xs"
+                  className="flt-stick-inner flex flex-wrap items-center justify-between gap-2 bg-white p-2 sm:p-3 rounded-2xl border border-black/[0.08] shadow-xs"
                 >
                   <div className="mobile-pill-strip">
                     ${[
@@ -1949,7 +1962,7 @@
                                 }
                               : { backgroundColor: THEME.lane, color: THEME.fg }
                           }
-                          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                          className="flex items-center gap-1.5 px-3 py-1 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                         >
                           <span>${m.label}</span>
                           ${typeof m.count === 'number' &&
@@ -2134,24 +2147,25 @@
                     `
                   : currentQuestion
                   ? html`
-                      <div ref=${quizCardRef} className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-4 sm:p-8 w-full max-w-4xl flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5">
+                      <div ref=${quizCardRef} className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-3.5 sm:p-5 w-full max-w-4xl flex-1">
+                        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 mb-2.5 sm:mb-3.5">
                           <span
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                            className="px-3 py-1 rounded-full text-xs font-bold"
+                            className="px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold truncate min-w-0 max-w-[155px] sm:max-w-[360px]"
+                            title=${`${currentQuestion.item.lesson} • ${currentQuestion.item.category}`}
                           >
                             ${currentQuestion.item.lesson} • ${currentQuestion.item.category}
                           </span>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-mono text-slate-500">
-                              سؤال ${(currentQuestionIndex % quizQuestions.length) + 1} من ${quizQuestions.length}
+                          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                            <span className="text-[11px] sm:text-xs font-mono text-slate-500 whitespace-nowrap">
+                              ${(currentQuestionIndex % quizQuestions.length) + 1}/${quizQuestions.length}
                             </span>
                             <div
                               style=${{ backgroundColor: THEME.lane }}
-                              className="flex items-center gap-2 px-3 py-1 rounded-xl text-xs font-semibold"
+                              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap"
                             >
-                              <span>النتيجة: ${quizStats.correct} / ${quizStats.total}</span>
-                              <span style=${{ color: THEME.accent }}>🔥 ${quizStats.streak}</span>
+                              <span>${quizStats.correct}/${quizStats.total}</span>
+                              <span style=${{ color: THEME.accent }}>🔥${quizStats.streak}</span>
                             </div>
                             <button
                               type="button"
@@ -2164,14 +2178,14 @@
                           </div>
                         </div>
 
-                        <p className="text-sm sm:text-base font-medium text-slate-600 mb-3">
+                        <p className="text-xs sm:text-sm font-medium text-slate-600 mb-2 sm:mb-2.5">
                           ${currentQuestion.prompt}
                         </p>
 
-                        <div style=${{ backgroundColor: THEME.lane }} className="p-5 sm:p-6 rounded-2xl text-center mb-6">
+                        <div style=${{ backgroundColor: THEME.lane }} className="p-3.5 sm:p-4 rounded-2xl text-center mb-3.5 sm:mb-4">
                           ${currentQuestion.type === 'listening'
                             ? html`
-                                <div className="flex items-center justify-center gap-3 flex-wrap">
+                                <div className="flex items-center justify-center gap-2 sm:gap-3 flex-nowrap">
                                   <button
                                     type="button"
                                     onClick=${() => {
@@ -2179,10 +2193,10 @@
                                       speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
                                     }}
                                     style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                                    className="inline-flex items-center gap-2.5 px-5 sm:px-6 py-3.5 rounded-2xl text-sm sm:text-base font-bold shadow-sm hover:opacity-95 transition-opacity"
+                                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
                                   >
-                                    <${Volume2} className="w-5 h-5 sm:w-6 sm:h-6" />
-                                    <span>تشغيل الصوت بالألمانية</span>
+                                    <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                                    <span>تشغيل الصوت</span>
                                   </button>
                                   <button
                                     type="button"
@@ -2191,21 +2205,24 @@
                                       speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.62);
                                     }}
                                     style=${{ backgroundColor: THEME.card, color: THEME.fg }}
-                                    className="inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors whitespace-nowrap"
                                     title="استماع بسرعة بطيئة"
                                   >
                                     <span>🐢</span>
-                                    <span>استماع بطيء</span>
+                                    <span>بطيء</span>
                                   </button>
                                 </div>
                               `
                             : currentQuestion.type === 'writing'
                             ? html`
-                                <div className="space-y-3">
-                                  <div dir="rtl" className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900">
+                                <div className="space-y-2">
+                                  <div
+                                    dir="rtl"
+                                    className=${`${getTargetFontClass(currentQuestion.target)} font-bold tracking-tight text-slate-900`}
+                                  >
                                     ${currentQuestion.target}
                                   </div>
-                                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                                  <div className="flex items-center justify-center gap-2 flex-nowrap">
                                     <button
                                       type="button"
                                       onClick=${() => {
@@ -2213,7 +2230,7 @@
                                         speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
                                       }}
                                       style=${{ backgroundColor: THEME.card, color: THEME.primary }}
-                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors whitespace-nowrap"
                                       title="استماع للنطق بالألمانية (إملاء سمعي)"
                                     >
                                       <${Volume2} className="w-4 h-4" />
@@ -2226,7 +2243,7 @@
                                         speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.6);
                                       }}
                                       style=${{ backgroundColor: THEME.card, color: THEME.fg }}
-                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-slate-50 transition-colors"
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-black/[0.1] shadow-xs hover:bg-slate-50 transition-colors whitespace-nowrap"
                                     >
                                       <span>🐢</span>
                                       <span>بطيء</span>
@@ -2237,7 +2254,7 @@
                                   html`
                                     <div
                                       dir="ltr"
-                                      className="inline-block px-4 py-1.5 rounded-xl bg-white/90 border border-teal-200 font-mono text-base sm:text-lg font-bold tracking-widest text-teal-900"
+                                      className="inline-block px-3.5 py-1 rounded-xl bg-white/90 border border-teal-200 font-mono text-sm sm:text-base font-bold tracking-widest text-teal-900"
                                     >
                                       ${buildWritingHint(currentQuestion.item)}
                                     </div>
@@ -2245,10 +2262,10 @@
                                 </div>
                               `
                             : html`
-                                <div className="flex items-center justify-center gap-3 flex-wrap">
+                                <div className="flex items-center justify-center gap-2.5 flex-wrap">
                                   <div
                                     dir=${currentQuestion.type === 'sentence' ? 'rtl' : 'ltr'}
-                                    className="text-2xl sm:text-4xl font-bold tracking-tight"
+                                    className=${`${getTargetFontClass(currentQuestion.target)} font-bold tracking-tight`}
                                   >
                                     ${currentQuestion.target}
                                   </div>
@@ -2267,23 +2284,23 @@
                                         speakGerman(textToSpeak);
                                       }}
                                       style=${{ backgroundColor: THEME.card, color: THEME.primary }}
-                                      className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
                                       title="استماع للنطق بالألمانية"
                                     >
-                                      <${Volume2} className="w-5 h-5" />
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
                                     </button>
                                   `}
                                 </div>
                               `}
                           ${currentQuestion.proposedMeaning &&
                           html`
-                            <div className="mt-3 inline-block px-4 py-2 rounded-xl bg-white/85 border border-black/[0.08] text-base sm:text-lg font-bold text-teal-900">
+                            <div className="mt-2.5 inline-block px-3.5 py-1.5 rounded-xl bg-white/85 border border-black/[0.08] text-sm sm:text-base font-bold text-teal-900">
                               المعنى المقترح: ${currentQuestion.proposedMeaning}
                             </div>
                           `}
                           ${currentQuestion.hintArabic &&
                           html`
-                            <div className="mt-2 text-sm text-slate-600 font-medium">
+                            <div className="mt-1.5 text-xs sm:text-sm text-slate-600 font-medium">
                               المعنى: ${currentQuestion.hintArabic}
                             </div>
                           `}
@@ -2297,10 +2314,10 @@
                           currentQuestion.type === 'listening') &&
                         html`
                           <div
-                            className=${`grid gap-3 ${
+                            className=${`grid gap-2 sm:gap-2.5 ${
                               currentQuestion.type === 'article'
                                 ? 'grid-cols-3'
-                                : currentQuestion.type === 'truefalse'
+                                : currentQuestion.type === 'truefalse' || currentQuestion.type === 'missing'
                                 ? 'grid-cols-2'
                                 : 'grid-cols-1 sm:grid-cols-2'
                             }`}
@@ -2345,7 +2362,7 @@
                                   dir=${currentQuestion.type === 'article' || currentQuestion.type === 'missing'
                                     ? 'ltr'
                                     : 'rtl'}
-                                  className="p-3.5 sm:p-4 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
+                                  className="py-2.5 px-3 sm:p-3.5 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
                                 >
                                   <span>${opt}</span>
                                 </button>
@@ -2408,14 +2425,14 @@
                         <!-- Sentence Builder -->
                         ${currentQuestion.type === 'sentence' &&
                         html`
-                          <div className="space-y-4">
+                          <div className="space-y-3">
                             <div
                               dir="ltr"
-                              className="min-h-[64px] p-3 rounded-xl border-2 border-dashed border-black/[0.15] bg-slate-50 flex flex-wrap items-center gap-2"
+                              className="min-h-[52px] p-2.5 rounded-xl border-2 border-dashed border-black/[0.15] bg-slate-50 flex flex-wrap items-center gap-2"
                             >
                               ${builtTokens.length === 0
                                 ? html`
-                                    <span className="text-sm text-slate-400 mx-auto">
+                                    <span className="text-xs sm:text-sm text-slate-400 mx-auto">
                                       اضغط على الكلمات بالأسفل لترتيب الجملة هنا...
                                     </span>
                                   `
@@ -2427,7 +2444,7 @@
                                         disabled=${selectedAnswer !== null}
                                         onClick=${() => handleToggleToken(t)}
                                         style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold shadow-xs hover:opacity-90 transition-opacity disabled:opacity-80"
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm font-bold shadow-xs hover:opacity-90 transition-opacity disabled:opacity-80"
                                         title="اضغط لإزالة الكلمة"
                                       >
                                         <span>${t.text}</span>
@@ -2437,7 +2454,7 @@
                                   )}
                             </div>
 
-                            <div dir="ltr" className="flex flex-wrap justify-center gap-2">
+                            <div dir="ltr" className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
                               ${currentQuestion.tokens.map((t) => {
                                 const used = builtTokens.some((b) => b.id === t.id);
                                 return html`
@@ -2446,7 +2463,7 @@
                                     type="button"
                                     disabled=${selectedAnswer !== null}
                                     onClick=${() => handleToggleToken(t)}
-                                    className=${`px-3.5 py-2 rounded-xl border text-sm font-bold transition-all ${
+                                    className=${`px-3 py-1.5 rounded-xl border text-sm font-bold transition-all ${
                                       used
                                         ? 'bg-teal-50 border-teal-500 text-teal-800 ring-1 ring-teal-300 shadow-xs'
                                         : 'bg-white border-black/[0.15] hover:border-teal-600 shadow-xs'
@@ -2461,13 +2478,13 @@
 
                             ${selectedAnswer === null &&
                             html`
-                              <div className="flex items-center justify-center gap-3 pt-2">
+                              <div className="flex items-center justify-center gap-2.5 pt-1">
                                 <button
                                   type="button"
                                   disabled=${builtTokens.length === 0}
                                   onClick=${handleCheckSentence}
                                   style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                                  className="px-6 py-2.5 rounded-xl text-sm font-bold disabled:opacity-40"
+                                  className="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold disabled:opacity-40"
                                 >
                                   <span>تحقق من الجملة</span>
                                 </button>
@@ -2475,9 +2492,9 @@
                                   type="button"
                                   disabled=${builtTokens.length === 0}
                                   onClick=${() => setBuiltTokens([])}
-                                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border border-black/[0.12] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.12] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
                                 >
-                                  <${RotateCcw} className="w-4 h-4" />
+                                  <${RotateCcw} className="w-3.5 h-3.5" />
                                   <span>مسح الكل</span>
                                 </button>
                               </div>
@@ -2488,7 +2505,7 @@
                         <!-- Writing & Dictation Input (Schreiben) -->
                         ${currentQuestion.type === 'writing' &&
                         html`
-                          <form onSubmit=${handleCheckWriting} className="space-y-4">
+                          <form onSubmit=${handleCheckWriting} className="space-y-2.5 sm:space-y-3">
                             <div className="relative">
                               <input
                                 ref=${writingInputRef}
@@ -2504,14 +2521,14 @@
                                 placeholder=${currentQuestion.item.articleKey
                                   ? 'مثال: Apfel أو der Apfel...'
                                   : 'اكتب الكلمة بالألمانية هنا...'}
-                                className="w-full px-4 py-3.5 rounded-2xl border-2 border-black/[0.14] bg-white text-lg sm:text-2xl font-bold text-center text-slate-900 focus:outline-none focus:border-teal-600 disabled:bg-slate-50 disabled:text-slate-600"
+                                className="w-full px-3.5 py-2.5 sm:py-3 rounded-2xl border-2 border-black/[0.14] bg-white text-lg sm:text-xl font-bold text-center text-slate-900 focus:outline-none focus:border-teal-600 disabled:bg-slate-50 disabled:text-slate-600"
                               />
                             </div>
 
                             <!-- German Special Characters Bar (ä ö ü ß Ä Ö Ü) -->
                             ${selectedAnswer === null &&
                             html`
-                              <div dir="ltr" className="flex items-center justify-center flex-wrap gap-1.5 sm:gap-2">
+                              <div dir="ltr" className="flex items-center justify-center flex-wrap gap-1.5">
                                 ${GERMAN_SPECIAL_KEYS.map(
                                   (ch) => html`
                                     <button
@@ -2520,7 +2537,7 @@
                                       onMouseDown=${(e) => e.preventDefault()}
                                       onClick=${() => handleInsertGermanChar(ch)}
                                       style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                                      className="min-w-[40px] sm:min-w-[44px] h-10 sm:h-11 px-2.5 rounded-xl border border-teal-200/80 text-base sm:text-lg font-bold hover:bg-teal-100 active:scale-95 transition-all shadow-xs"
+                                      className="min-w-[38px] sm:min-w-[42px] h-9 sm:h-10 px-2 rounded-xl border border-teal-200/80 text-base font-bold hover:bg-teal-100 active:scale-95 transition-all shadow-xs"
                                       title=${`إدراج الحرف ${ch}`}
                                     >
                                       ${ch}
@@ -2529,29 +2546,29 @@
                                 )}
                               </div>
 
-                              <div className="flex items-center justify-center flex-wrap gap-2.5 pt-1">
+                              <div className="flex items-center justify-center flex-nowrap gap-1.5 sm:gap-2.5 pt-0.5">
                                 <button
                                   type="submit"
                                   disabled=${!writingInput.trim()}
                                   style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-40"
+                                  className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-40 whitespace-nowrap"
                                 >
-                                  <${Keyboard} className="w-4 h-4" />
-                                  <span>تحقق من الإملاء</span>
+                                  <${Keyboard} className="w-4 h-4 shrink-0" />
+                                  <span>تحقق</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick=${() => setWritingHintShown(true)}
                                   disabled=${writingHintShown}
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold hover:bg-teal-100 disabled:opacity-40"
+                                  className="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-teal-100 disabled:opacity-40 whitespace-nowrap"
                                 >
-                                  تلميح الحرف الأول
+                                  تلميح
                                 </button>
                                 <button
                                   type="button"
                                   onClick=${handleRevealWriting}
-                                  className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-black/[0.12] bg-white text-slate-600 hover:bg-slate-50"
+                                  className="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-black/[0.12] bg-white text-slate-600 hover:bg-slate-50 whitespace-nowrap"
                                 >
                                   إظهار الإجابة
                                 </button>
@@ -4222,7 +4239,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.10'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.11'})</span>
                   </button>
 
                   <button

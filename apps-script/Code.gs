@@ -7,9 +7,11 @@
  * 3) قراءة وكتابة مباشرة لتبويب "المنهج الشامل (مفردات وجمل)"
  */
 
-// غيّر الرقم السري ده لأي رقم/كلمة سر تفضلها (لحماية الكتابة في الشيت)
-// لو سيبته فاضي '' الكتابة هتشتغل بدون رمز سري
-const WRITE_PIN = '2026';
+// يُقرأ الرمز السري بأمان من Script Properties (Project Settings ⚙️ -> Script Properties -> WRITE_PIN)
+// لا يُكتب أي رمز سري داخل الكود ولا يُنسخ مع الشيت أبداً
+function getWritePin() {
+  return String(PropertiesService.getScriptProperties().getProperty('WRITE_PIN') || '').trim();
+}
 
 const SHEET_NAMES = {
   PHONETICS: 'الحروف والتراكيب الصوتية',
@@ -215,7 +217,7 @@ function doGet(e) {
     return jsonResponse({
       ok: true,
       serverTime: new Date().toISOString(),
-      requiresPin: Boolean(WRITE_PIN),
+      requiresPin: Boolean(getWritePin()),
       sheets,
       mistakes,
       examHistory,
@@ -231,7 +233,8 @@ function doPost(e) {
     lock.waitLock(15000);
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
 
-    if (WRITE_PIN && String(body.pin || '') !== String(WRITE_PIN)) {
+    const writePin = getWritePin();
+    if (writePin && String(body.pin || '').trim() !== writePin) {
       return jsonResponse({ ok: false, error: 'INVALID_PIN' });
     }
 

@@ -286,6 +286,9 @@
     const [writingResult, setWritingResult] = useState(null);
     const [writingHintShown, setWritingHintShown] = useState(false);
     const writingInputRef = useRef(null);
+    const quizCardRef = useRef(null);
+    const tfFollowUpRef = useRef(null);
+    const feedbackPanelRef = useRef(null);
     const [quizStats, setQuizStats] = useState({ correct: 0, total: 0, streak: 0 });
     const [quizSeed, setQuizSeed] = useState(1);
     const [examFinished, setExamFinished] = useState(false);
@@ -955,6 +958,58 @@
       setWritingResult(null);
       setWritingHintShown(false);
     }, [currentQuestion ? currentQuestion.id : null]);
+
+    // Smart smooth auto-scroll helper (only scrolls when newly revealed content is out of view)
+    const scrollIntoViewIfNeeded = (el, delayMs = 70) => {
+      if (!el || typeof window === 'undefined') return;
+      setTimeout(() => {
+        window.requestAnimationFrame(() => {
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const vh = window.innerHeight || document.documentElement.clientHeight;
+          // Already comfortably visible on screen — do not jump unnecessarily
+          if (rect.top >= 72 && rect.bottom <= vh - 16) return;
+
+          let targetY;
+          if (rect.height <= vh - 88) {
+            // Reveal entire panel with comfortable bottom margin so "السؤال التالي" is ready to tap
+            targetY = window.scrollY + (rect.bottom - vh) + 24;
+          } else {
+            // Tall panel: align top cleanly with breathing room
+            targetY = window.scrollY + rect.top - 20;
+          }
+          window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+        });
+      }, delayMs);
+    };
+
+    // 1. Auto-scroll to True/False correction options when "خطأ" reveals them
+    useEffect(() => {
+      if (tfFollowUpActive && tfFollowUpRef.current) {
+        scrollIntoViewIfNeeded(tfFollowUpRef.current, 70);
+      }
+    }, [tfFollowUpActive]);
+
+    // 2. Auto-scroll to Feedback Panel + "السؤال التالي" button after answering ANY question type
+    useEffect(() => {
+      if (selectedAnswer !== null && feedbackPanelRef.current) {
+        if (writingInputRef.current && document.activeElement === writingInputRef.current) {
+          try {
+            writingInputRef.current.blur();
+          } catch (e) {}
+        }
+        scrollIntoViewIfNeeded(feedbackPanelRef.current, currentQuestion && currentQuestion.type === 'writing' ? 130 : 70);
+      }
+    }, [selectedAnswer]);
+
+    // 3. Auto-scroll cleanly back to the top when advancing to the next question or showing Exam Results
+    useEffect(() => {
+      if (activeTab === 'quiz' && (currentQuestionIndex > 0 || examFinished)) {
+        if (window.scrollY > 24) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    }, [currentQuestionIndex, examFinished]);
 
     const recordQuizMistakeOutcome = (question, isCorrect) => {
       if (!question || !question.item) return;
@@ -1983,7 +2038,7 @@
               <div className="flex justify-center">
                 ${quizFormat === 'exam25' && examFinished
                   ? html`
-                      <div className="w-full max-w-4xl mx-auto space-y-6">
+                      <div ref=${quizCardRef} className="w-full max-w-4xl mx-auto space-y-6">
                         <div className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-6 sm:p-8 text-center space-y-5">
                           <div
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -2079,7 +2134,7 @@
                     `
                   : currentQuestion
                   ? html`
-                      <div className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-4 sm:p-8 w-full max-w-4xl flex-1">
+                      <div ref=${quizCardRef} className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-4 sm:p-8 w-full max-w-4xl flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2.5 mb-5">
                           <span
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -2303,7 +2358,7 @@
                         ${currentQuestion.type === 'truefalse' &&
                         tfFollowUpActive &&
                         html`
-                          <div className="mt-5 pt-5 border-t border-black/[0.08] space-y-3">
+                          <div ref=${tfFollowUpRef} className="mt-5 pt-5 border-t border-black/[0.08] space-y-3">
                             <p className="text-sm font-bold text-teal-800">
                               أحسنت! المعنى المقترح خاطئ. اختر المعنى الصحيح الآن:
                             </p>
@@ -2509,6 +2564,7 @@
                         ${selectedAnswer !== null &&
                         html`
                           <div
+                            ref=${feedbackPanelRef}
                             style=${{
                               backgroundColor: isQuestionCorrect
                                 ? THEME.status.success.bg
@@ -4166,7 +4222,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.8'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.9'})</span>
                   </button>
 
                   <button

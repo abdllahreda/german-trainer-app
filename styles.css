@@ -150,6 +150,125 @@ body {
   display: inline-block;
 }
 
+/* =========================================================
+   Dark Mode (Deep Forest Mint) — High-Contrast Eye Comfort
+   ========================================================= */
+html[data-theme='dark'] {
+  --bg: #0E1715;
+  --lane: #182824;
+  --card: #13201D;
+  --fg: #EAF4F0;
+  --primary: #46A395;
+  --accent: #E0759A;
+  color-scheme: dark;
+}
+
+html[data-theme='dark'] .ctrl-stick-wrap {
+  background-color: rgba(14, 23, 21, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='dark'] .ctrl-stick-wrap.is-scrolled {
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme='dark'] .reading-context-stick {
+  background-color: rgba(24, 40, 36, 0.96);
+  border-bottom-color: rgba(70, 163, 149, 0.28);
+  color: #D1EAE3;
+}
+
+html[data-theme='dark'] .bg-white,
+html[data-theme='dark'] .bg-white\/90,
+html[data-theme='dark'] .bg-white\/85 {
+  background-color: #13201D !important;
+}
+
+html[data-theme='dark'] .bg-slate-50 {
+  background-color: #192925 !important;
+}
+
+html[data-theme='dark'] .bg-slate-100 {
+  background-color: #1F322D !important;
+}
+
+html[data-theme='dark'] .bg-teal-50\/90,
+html[data-theme='dark'] .bg-teal-50\/75,
+html[data-theme='dark'] .bg-teal-50\/70,
+html[data-theme='dark'] .bg-teal-50 {
+  background-color: rgba(70, 163, 149, 0.14) !important;
+}
+
+html[data-theme='dark'] .border-teal-200\/80,
+html[data-theme='dark'] .border-teal-200\/70,
+html[data-theme='dark'] .border-teal-200,
+html[data-theme='dark'] .border-teal-100 {
+  border-color: rgba(70, 163, 149, 0.28) !important;
+}
+
+html[data-theme='dark'] .bg-black\/\[0\.05\] {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+html[data-theme='dark'] .border-black\/\[0\.08\],
+html[data-theme='dark'] .border-black\/\[0\.09\],
+html[data-theme='dark'] .border-black\/\[0\.06\],
+html[data-theme='dark'] .border-black\/\[0\.1\],
+html[data-theme='dark'] .border-black\/\[0\.12\],
+html[data-theme='dark'] .border-black\/\[0\.14\],
+html[data-theme='dark'] .border-black\/\[0\.15\] {
+  border-color: rgba(255, 255, 255, 0.11) !important;
+}
+
+html[data-theme='dark'] .divide-black\/\[0\.06\] > :not(:first-child) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme='dark'] .text-slate-900,
+html[data-theme='dark'] .text-slate-800 {
+  color: #ECF5F2 !important;
+}
+
+html[data-theme='dark'] .text-slate-700 {
+  color: #CBE0D9 !important;
+}
+
+html[data-theme='dark'] .text-slate-600 {
+  color: #A6C2B9 !important;
+}
+
+html[data-theme='dark'] .text-slate-500,
+html[data-theme='dark'] .text-slate-400 {
+  color: #82A197 !important;
+}
+
+html[data-theme='dark'] .text-teal-950,
+html[data-theme='dark'] .text-teal-900,
+html[data-theme='dark'] .text-teal-800,
+html[data-theme='dark'] .text-teal-700 {
+  color: #8CE0D0 !important;
+}
+
+html[data-theme='dark'] input,
+html[data-theme='dark'] select,
+html[data-theme='dark'] textarea {
+  background-color: #162622 !important;
+  color: #EAF4F0 !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-theme='dark'] input::placeholder,
+html[data-theme='dark'] textarea::placeholder {
+  color: #6F8E84 !important;
+}
+
+html[data-theme='dark'] .hover\:bg-slate-100:hover,
+html[data-theme='dark'] .hover\:bg-slate-50:hover,
+html[data-theme='dark'] .hover\:bg-teal-100:hover,
+html[data-theme='dark'] .hover\:bg-teal-50:hover {
+  background-color: rgba(70, 163, 149, 0.22) !important;
+}
+
 /* Safe area padding for iOS notch / home indicator */
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .safe-bottom {

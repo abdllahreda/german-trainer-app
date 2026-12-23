@@ -5,6 +5,8 @@
   const LOCAL_ADDITIONS_KEY = 'german_trainer_local_additions_v1';
   const SYNC_META_KEY = 'german_trainer_sync_meta_v1';
   const CLOUD_PIN_KEY = 'german_trainer_cloud_pin_v1';
+  const THEME_KEY = 'german_trainer_theme_v1';
+  const PROGRESS_KEY = 'german_trainer_progress_v1';
 
   function cloneData(val) {
     return JSON.parse(JSON.stringify(val));
@@ -121,13 +123,47 @@
     } catch (e) {}
   }
 
-  function exportBackupJson(dataset, examHistory, mistakesMap) {
+  function loadTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch (e) {}
+    return 'light';
+  }
+
+  function saveTheme(mode) {
+    try {
+      localStorage.setItem(THEME_KEY, mode === 'dark' ? 'dark' : 'light');
+    } catch (e) {}
+  }
+
+  function loadProgress() {
+    try {
+      const saved = localStorage.getItem(PROGRESS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) {}
+    return window.ProgressTracker
+      ? window.ProgressTracker.createEmptyProgress()
+      : { dailyLog: {}, wordStats: {}, bestStreak: 0 };
+  }
+
+  function saveProgress(progress) {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress || {}));
+    } catch (e) {}
+  }
+
+  function exportBackupJson(dataset, examHistory, mistakesMap, progress) {
     const payload = {
       app: 'german-trainer-app',
       exportedAt: new Date().toISOString(),
       data: dataset,
       examHistory: examHistory || [],
       mistakes: mistakesMap || {},
+      progress: progress || null,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -156,6 +192,10 @@
     saveMistakes,
     loadCloudPin,
     saveCloudPin,
+    loadTheme,
+    saveTheme,
+    loadProgress,
+    saveProgress,
     exportBackupJson,
   };
 })();

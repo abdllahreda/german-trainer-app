@@ -31,9 +31,13 @@
     Flag,
     Play,
     Keyboard,
+    Sun,
+    Moon,
+    BarChart3,
+    Flame,
   } = window.AppIcons;
 
-  const THEME = {
+  const LIGHT_THEME = {
     name: 'Mint',
     fontHeading: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     fontBody: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
@@ -45,6 +49,7 @@
     primary: '#3D8C80',
     primaryFg: '#FFFFFF',
     accent: '#D0648A',
+    borderSubtle: 'rgba(0,0,0,0.12)',
     chartPalette: ['#3D8C80', '#1BA68F', '#52B788', '#D0648A', '#E07A9E', '#6C8B84'],
     status: {
       success: { bg: '#DCFCE7', fg: '#166534' },
@@ -52,6 +57,29 @@
       danger: { bg: '#FEE2E2', fg: '#991B1B' },
       info: { bg: '#DCEAFE', fg: '#1D4ED8' },
       neutral: { bg: '#E4E7EC', fg: '#374151' },
+    },
+  };
+
+  const DARK_THEME = {
+    name: 'Mint Dark',
+    fontHeading: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+    fontBody: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+    bg: '#0E1715',
+    lane: '#182824',
+    card: '#13201D',
+    fg: '#EAF4F0',
+    mutedText: '#9BB5AC',
+    primary: '#46A395',
+    primaryFg: '#FFFFFF',
+    accent: '#E0759A',
+    borderSubtle: 'rgba(255,255,255,0.14)',
+    chartPalette: ['#46A395', '#2DD4BF', '#52B788', '#E0759A', '#F472B6', '#7FA99B'],
+    status: {
+      success: { bg: '#133524', fg: '#86EFAC' },
+      warning: { bg: '#3B2C11', fg: '#FDE68A' },
+      danger: { bg: '#3B181E', fg: '#FCA5A5' },
+      info: { bg: '#172A46', fg: '#93C5FD' },
+      neutral: { bg: '#1F2E2A', fg: '#CBD5E1' },
     },
   };
 
@@ -72,7 +100,13 @@
     return null;
   }
 
-  function getArticleStyle(article) {
+  function getArticleStyle(article, isDark = false) {
+    if (isDark) {
+      if (article === 'der') return { bg: '#172A46', fg: '#93C5FD', label: 'der (مذكر)' };
+      if (article === 'die') return { bg: '#3D192B', fg: '#F9A8D4', label: 'die (مؤنث)' };
+      if (article === 'das') return { bg: '#133524', fg: '#86EFAC', label: 'das (محايد)' };
+      return { bg: '#1F2E2A', fg: '#CBD5E1', label: 'أخرى' };
+    }
     if (article === 'der') return { bg: '#DCEAFE', fg: '#1D4ED8', label: 'der (مذكر)' };
     if (article === 'die') return { bg: '#FCE7F3', fg: '#9D174D', label: 'die (مؤنث)' };
     if (article === 'das') return { bg: '#DCFCE7', fg: '#166534', label: 'das (محايد)' };
@@ -225,7 +259,13 @@
     cloudSaving,
     onActivatePin,
     onClearPin,
+    themeMode,
+    onToggleTheme,
+    progress,
+    setProgress,
   }) {
+    const isDark = themeMode === 'dark';
+    const THEME = isDark ? DARK_THEME : LIGHT_THEME;
     const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
 
     const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'mistakes' | 'summary' | 'phonetics' | 'notes'
@@ -918,6 +958,10 @@
 
     const recordQuizMistakeOutcome = (question, isCorrect) => {
       if (!question || !question.item) return;
+      const itemKey = window.MistakeBank.getItemKey(question.item);
+      if (window.ProgressTracker) {
+        setProgress((prev) => window.ProgressTracker.recordAnswer(prev, itemKey, isCorrect));
+      }
       if (isCorrect) {
         const res = window.MistakeBank.recordCorrect(mistakesMap, question.item);
         if (res.updated) {
@@ -1236,6 +1280,9 @@
             if (parsed.mistakes && typeof parsed.mistakes === 'object' && !Array.isArray(parsed.mistakes)) {
               setMistakesMap(parsed.mistakes);
             }
+            if (parsed.progress && typeof parsed.progress === 'object') {
+              setProgress(parsed.progress);
+            }
           } else {
             throw new Error('Invalid format');
           }
@@ -1456,10 +1503,140 @@
       selectedArticleFilter !== 'الكل' ||
       searchQuery.trim() !== '';
 
+    // Progress Analytics & Lesson Mastery calculations
+    const analytics = useMemo(() => {
+      const dailyLog = (progress && progress.dailyLog) || {};
+      const wordStats = (progress && progress.wordStats) || {};
+      const todayKey = window.ProgressTracker.getTodayKey();
+      const todayEntry = dailyLog[todayKey] || { answered: 0, correct: 0 };
+      const dailyStreak = window.ProgressTracker.computeCurrentStreak(dailyLog);
+      const bestStreak = Math.max((progress && progress.bestStreak) || 0, dailyStreak);
+      const last7Days = window.ProgressTracker.getLast7Days(dailyLog);
+
+      let totalAnswered = 0;
+      let totalCorrect = 0;
+      for (const day of Object.values(dailyLog)) {
+        totalAnswered += (day && day.answered) || 0;
+        totalCorrect += (day && day.correct) || 0;
+      }
+      const overallAccuracy = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+
+      // Per-lesson and per-category stats
+      const lessonMap = new Map();
+      const catMap = new Map();
+      let practicedUnique = 0;
+
+      for (const it of items) {
+        const key = window.MistakeBank.getItemKey(it);
+        const st = wordStats[key];
+        const practiced = Boolean(st && st.attempts > 0);
+        const isMistake = activeMistakeKeySet.has(key);
+        if (practiced) practicedUnique += 1;
+
+        if (!lessonMap.has(it.lesson)) {
+          lessonMap.set(it.lesson, {
+            name: it.lesson,
+            total: 0,
+            practiced: 0,
+            attempts: 0,
+            correct: 0,
+            mistakes: 0,
+          });
+        }
+        const lObj = lessonMap.get(it.lesson);
+        lObj.total += 1;
+        if (practiced) lObj.practiced += 1;
+        if (st) {
+          lObj.attempts += st.attempts || 0;
+          lObj.correct += st.correct || 0;
+        }
+        if (isMistake) lObj.mistakes += 1;
+
+        if (!catMap.has(it.category)) {
+          catMap.set(it.category, {
+            name: it.category,
+            total: 0,
+            attempts: 0,
+            correct: 0,
+            mistakes: 0,
+          });
+        }
+        const cObj = catMap.get(it.category);
+        cObj.total += 1;
+        if (st) {
+          cObj.attempts += st.attempts || 0;
+          cObj.correct += st.correct || 0;
+        }
+        if (isMistake) cObj.mistakes += 1;
+      }
+
+      const lessonStats = lessons
+        .filter((l) => lessonMap.has(l))
+        .map((l) => {
+          const obj = lessonMap.get(l);
+          const coveragePct = obj.total > 0 ? Math.round((obj.practiced / obj.total) * 100) : 0;
+          const accPct = obj.attempts > 0 ? Math.round((obj.correct / obj.attempts) * 100) : null;
+          return { ...obj, coveragePct, accPct };
+        });
+
+      const weakCategories = Array.from(catMap.values())
+        .filter((c) => c.mistakes > 0 || (c.attempts >= 2 && c.correct / c.attempts < 0.8))
+        .map((c) => ({
+          ...c,
+          accPct: c.attempts > 0 ? Math.round((c.correct / c.attempts) * 100) : 0,
+        }))
+        .sort((a, b) => b.mistakes - a.mistakes || a.accPct - b.accPct)
+        .slice(0, 6);
+
+      const examAvg =
+        examHistory.length > 0
+          ? Math.round(examHistory.reduce((s, e) => s + (e.percentage || 0), 0) / examHistory.length)
+          : null;
+      const examBest =
+        examHistory.length > 0
+          ? Math.max(...examHistory.map((e) => e.percentage || 0))
+          : null;
+
+      return {
+        todayAnswered: todayEntry.answered || 0,
+        dailyStreak,
+        bestStreak,
+        last7Days,
+        totalAnswered,
+        totalCorrect,
+        overallAccuracy,
+        practicedUnique,
+        coveragePct: items.length > 0 ? Math.round((practicedUnique / items.length) * 100) : 0,
+        lessonStats,
+        weakCategories,
+        examAvg,
+        examBest,
+      };
+    }, [progress, items, lessons, activeMistakeKeySet, examHistory]);
+
+    const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل' }) => {
+      setQuizFormat('all');
+      setQuizLessonFilter(lesson);
+      setQuizCategoryFilter(category);
+      setQuizQuestionType('الكل');
+      setSelectedAnswer(null);
+      setTfFollowUpActive(false);
+      setTfFollowUpAnswer(null);
+      setBuiltTokens([]);
+      setLastMistakeEvent(null);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+      setActiveTab('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
     const tabs = [
       { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
       { id: 'mistakes', label: 'بنك الأخطاء', Icon: Target, badge: activeMistakes.length },
       { id: 'summary', label: 'التلخيص والمراجعة', Icon: Layers },
+      { id: 'progress', label: 'التقدم والإحصائيات', Icon: BarChart3, streak: analytics.dailyStreak },
       { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
       { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
     ];
@@ -1481,8 +1658,8 @@
         html`
           <div
             data-canvas-id="toast-banner"
-            style=${{ backgroundColor: THEME.fg, color: '#FFFFFF' }}
-            className="fixed bottom-6 left-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2"
+            style=${{ backgroundColor: isDark ? '#233A34' : THEME.fg, color: '#FFFFFF' }}
+            className="fixed bottom-6 left-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 border border-white/10"
           >
             <${CheckCircle2} className="w-4 h-4 text-emerald-400" />
             <span>${toastMsg}</span>
@@ -1525,6 +1702,15 @@
                 <div className="flex 2xl:hidden items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
+                    onClick=${onToggleTheme}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="p-2 rounded-xl hover:opacity-90 transition-opacity"
+                    title=${isDark ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+                  >
+                    ${isDark ? html`<${Sun} className="w-4 h-4" />` : html`<${Moon} className="w-4 h-4" />`}
+                  </button>
+                  <button
+                    type="button"
                     onClick=${() => onSyncNow(false)}
                     disabled=${syncState.status === 'syncing'}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -1565,7 +1751,7 @@
                   className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full sm:w-fit"
                 >
                   ${tabs.map(
-                    ({ id, label, Icon, badge }) => html`
+                    ({ id, label, Icon, badge, streak }) => html`
                       <button
                         key=${id}
                         type="button"
@@ -1595,6 +1781,19 @@
                             ${badge}
                           </span>
                         `}
+                        ${streak > 0 &&
+                        html`
+                          <span
+                            style=${
+                              activeTab === id
+                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
+                                : { backgroundColor: THEME.status.warning.bg, color: THEME.status.warning.fg }
+                            }
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                          >
+                            🔥${streak}
+                          </span>
+                        `}
                       </button>
                     `
                   )}
@@ -1602,6 +1801,15 @@
 
                 <!-- Ultra-wide Desktop Actions (2xl+) -->
                 <div className="hidden 2xl:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick=${onToggleTheme}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="p-2.5 rounded-xl hover:opacity-90 transition-opacity"
+                    title=${isDark ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+                  >
+                    ${isDark ? html`<${Sun} className="w-4 h-4" />` : html`<${Moon} className="w-4 h-4" />`}
+                  </button>
                   <button
                     type="button"
                     onClick=${() => onSyncNow(false)}
@@ -1927,7 +2135,7 @@
                                       const it = currentQuestion.item;
                                       speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.62);
                                     }}
-                                    style=${{ backgroundColor: '#FFFFFF', color: THEME.fg }}
+                                    style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                     className="inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors"
                                     title="استماع بسرعة بطيئة"
                                   >
@@ -1949,7 +2157,7 @@
                                         const it = currentQuestion.item;
                                         speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
                                       }}
-                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors"
                                       title="استماع للنطق بالألمانية (إملاء سمعي)"
                                     >
@@ -1962,7 +2170,7 @@
                                         const it = currentQuestion.item;
                                         speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.6);
                                       }}
-                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.fg }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.1] shadow-xs hover:bg-slate-50 transition-colors"
                                     >
                                       <span>🐢</span>
@@ -2003,7 +2211,7 @@
                                             : `${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`;
                                         speakGerman(textToSpeak);
                                       }}
-                                      style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                       className="p-2.5 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
                                       title="استماع للنطق بالألمانية"
                                     >
@@ -2046,8 +2254,8 @@
                               const isSelected = selectedAnswer === opt;
                               const isCorrectOpt = opt === currentQuestion.correctAnswer;
                               let btnStyle = {
-                                backgroundColor: '#FFFFFF',
-                                borderColor: 'rgba(0,0,0,0.12)',
+                                backgroundColor: THEME.card,
+                                borderColor: THEME.borderSubtle,
                                 color: THEME.fg,
                               };
                               if (selectedAnswer !== null) {
@@ -2104,8 +2312,8 @@
                                 const isSelected = tfFollowUpAnswer === opt;
                                 const isCorrectOpt = opt === currentQuestion.trueMeaning;
                                 let btnStyle = {
-                                  backgroundColor: '#FFFFFF',
-                                  borderColor: 'rgba(0,0,0,0.12)',
+                                  backgroundColor: THEME.card,
+                                  borderColor: THEME.borderSubtle,
                                   color: THEME.fg,
                                 };
                                 if (tfFollowUpAnswer !== null) {
@@ -2712,7 +2920,7 @@
                 : html`
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       ${filteredMistakes.map((m) => {
-                        const artStyle = getArticleStyle(m.articleKey);
+                        const artStyle = getArticleStyle(m.articleKey, isDark);
                         const req = window.MistakeBank.MASTERY_STREAK_REQUIRED;
                         const progress = Math.min(req, m.correctStreak || 0);
                         return html`
@@ -3005,7 +3213,7 @@
               <!-- Vocabulary Cards Grid -->
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 ${filteredItems.map((it) => {
-                  const artStyle = getArticleStyle(it.articleKey);
+                  const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
 
                   return html`
@@ -3159,6 +3367,228 @@
             </main>
           `}
 
+          <!-- SECTION 2B: PROGRESS & ANALYTICS -->
+          ${activeTab === 'progress' &&
+          html`
+            <main data-canvas-id="progress-section" className="space-y-5 sm:space-y-6">
+              <!-- Top 4 KPI Cards -->
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">سلسلة المذاكرة</span>
+                    <${Flame} className="w-5 h-5" style=${{ color: THEME.accent }} />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.accent }}>
+                    ${analytics.dailyStreak} <span className="text-sm font-sans font-semibold text-slate-500">يوم</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    اليوم: ${analytics.todayAnswered} سؤال • الأطول: ${analytics.bestStreak}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">دقة الإجابات</span>
+                    <${CheckCircle2} className="w-5 h-5" style=${{ color: THEME.primary }} />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
+                    ${analytics.overallAccuracy}%
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    ${analytics.totalCorrect} صحيح من ${analytics.totalAnswered} سؤال
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">تغطية المنهج</span>
+                    <${BookOpen} className="w-5 h-5" style=${{ color: THEME.primary }} />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
+                    ${analytics.coveragePct}%
+                  </div>
+                  <div className="w-full h-1.5 rounded-full overflow-hidden" style=${{ backgroundColor: THEME.lane }}>
+                    <div
+                      style=${{ width: `${analytics.coveragePct}%`, backgroundColor: THEME.primary }}
+                      className="h-full rounded-full transition-all"
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    ${analytics.practicedUnique} / ${items.length} مفردة تم التدرب عليها
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">امتحانات 25 سؤال</span>
+                    <${Trophy} className="w-5 h-5" style=${{ color: THEME.accent }} />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
+                    ${analytics.examAvg !== null ? `${analytics.examAvg}%` : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    ${examHistory.length > 0
+                      ? `${examHistory.length} امتحان • الأعلى: ${analytics.examBest}%`
+                      : 'لم تكتمل امتحانات بعد'}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Last 7 Days Activity Chart -->
+              <div className="bg-white rounded-2xl border border-black/[0.08] p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <${BarChart3} className="w-5 h-5" style=${{ color: THEME.primary }} />
+                    <h2 className="text-base font-bold text-slate-900">نشاطك خلال آخر 7 أيام</h2>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500">عدد الأسئلة المجابة يومياً</span>
+                </div>
+
+                ${(() => {
+                  const maxDay = Math.max(10, ...analytics.last7Days.map((d) => d.answered));
+                  return html`
+                    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-32 pt-4">
+                      ${analytics.last7Days.map((d) => {
+                        const pct = d.answered > 0 ? Math.max(12, Math.round((d.answered / maxDay) * 100)) : 5;
+                        return html`
+                          <div key=${d.key} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                            <span className="text-[11px] font-mono font-bold text-slate-600">
+                              ${d.answered > 0 ? d.answered : ''}
+                            </span>
+                            <div className="w-full max-w-[38px] flex-1 flex items-end">
+                              <div
+                                style=${{
+                                  height: `${pct}%`,
+                                  backgroundColor:
+                                    d.answered > 0
+                                      ? d.isToday
+                                        ? THEME.accent
+                                        : THEME.primary
+                                      : THEME.lane,
+                                }}
+                                className="w-full rounded-t-xl transition-all"
+                                title=${`${d.label}: ${d.answered} سؤال (${d.correct} صحيح)`}
+                              />
+                            </div>
+                            <span
+                              className=${`text-[11px] truncate max-w-full ${
+                                d.isToday ? 'font-bold text-teal-800' : 'text-slate-500'
+                              }`}
+                            >
+                              ${d.label}
+                            </span>
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  `;
+                })()}
+              </div>
+
+              <!-- Weak Categories Spotlight (if any) -->
+              ${analytics.weakCategories.length > 0 &&
+              html`
+                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 sm:p-5 shadow-xs space-y-3">
+                  <div className="flex items-center gap-2">
+                    <${Target} className="w-5 h-5" style=${{ color: THEME.accent }} />
+                    <h2 className="text-base font-bold text-slate-900">تصنيفات تحتاج تركيزك</h2>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    ${analytics.weakCategories.map(
+                      (c) => html`
+                        <div
+                          key=${c.name}
+                          style=${{ backgroundColor: THEME.lane }}
+                          className="p-3.5 rounded-xl flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">${c.name}</div>
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              ${c.mistakes > 0 ? `${c.mistakes} أخطاء نشطة` : `دقة ${c.accPct}%`} • ${c.total} كلمة
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick=${() => startFilteredQuiz({ category: c.name })}
+                            style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 hover:opacity-95"
+                          >
+                            تدرب
+                          </button>
+                        </div>
+                      `
+                    )}
+                  </div>
+                </div>
+              `}
+
+              <!-- Lesson-by-Lesson Progress Grid -->
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    تقدمك في الدروس (${analytics.lessonStats.length})
+                  </h2>
+                  <span className="text-xs text-slate-500">اضغط "اختبر" للتدرب على أي درس مباشرة</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  ${analytics.lessonStats.map(
+                    (ls) => html`
+                      <div
+                        key=${ls.name}
+                        className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-slate-900 truncate">${ls.name}</h3>
+                            ${ls.mistakes > 0 &&
+                            html`
+                              <span
+                                style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                              >
+                                ${ls.mistakes} أخطاء
+                              </span>
+                            `}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-xs text-slate-600">
+                              <span>المتدرَّب عليها: ${ls.practiced} / ${ls.total}</span>
+                              <span className="font-mono font-bold" style=${{ color: THEME.primary }}>
+                                ${ls.coveragePct}%
+                              </span>
+                            </div>
+                            <div className="w-full h-2 rounded-full overflow-hidden" style=${{ backgroundColor: THEME.lane }}>
+                              <div
+                                style=${{ width: `${ls.coveragePct}%`, backgroundColor: THEME.primary }}
+                                className="h-full rounded-full transition-all"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-xs">
+                          <span className="text-slate-500">
+                            ${ls.accPct !== null ? `الدقة: ${ls.accPct}%` : 'لم يُختبر بعد'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick=${() => startFilteredQuiz({ lesson: ls.name })}
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
+                          >
+                            اختبر هذا الدرس
+                          </button>
+                        </div>
+                      </div>
+                    `
+                  )}
+                </div>
+              </div>
+            </main>
+          `}
+
           <!-- SECTION 3: PHONETICS & ALPHABET -->
           ${activeTab === 'phonetics' &&
           html`
@@ -3287,7 +3717,7 @@
                                   <button
                                     type="button"
                                     onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
-                                    style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                    style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                     className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
                                     title="استماع للمثال"
                                   >
@@ -3391,7 +3821,7 @@
                                 <button
                                   type="button"
                                   onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
-                                  style=${{ backgroundColor: '#FFFFFF', color: THEME.primary }}
+                                  style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                   className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
                                   title="استماع للأمثلة"
                                 >
@@ -3736,13 +4166,13 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.5'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.6'})</span>
                   </button>
 
                   <button
                     type="button"
                     onClick=${() => {
-                      window.AppStorage.exportBackupJson(data, examHistory, mistakesMap);
+                      window.AppStorage.exportBackupJson(data, examHistory, mistakesMap, progress);
                       showToast('تم تنزيل النسخة الاحتياطية (JSON)');
                     }}
                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
@@ -3797,9 +4227,33 @@
   }
 
   function AppShell() {
+    const [themeMode, setThemeMode] = useState(() => window.AppStorage.loadTheme());
+    const [progress, setProgressState] = useState(() => window.AppStorage.loadProgress());
     const [dataset, setDataset] = useState(() => window.AppStorage.loadInitialData());
     const [mistakesMap, setMistakesMapState] = useState(() => window.AppStorage.loadMistakes());
     const [examHistory, setExamHistoryState] = useState(() => window.AppStorage.loadExamHistory());
+    const activeTheme = themeMode === 'dark' ? DARK_THEME : LIGHT_THEME;
+
+    useEffect(() => {
+      document.documentElement.setAttribute('data-theme', themeMode);
+      window.AppStorage.saveTheme(themeMode);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', themeMode === 'dark' ? '#0E1715' : '#3D8C80');
+      }
+    }, [themeMode]);
+
+    const handleToggleTheme = () => {
+      setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    };
+
+    const setProgress = (updater) => {
+      setProgressState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        window.AppStorage.saveProgress(next);
+        return next;
+      });
+    };
     const [cloudPin, setCloudPin] = useState(() => {
       // Support optional 1-click setup via #pin=XXXX (immediately stripped from URL)
       try {
@@ -4164,7 +4618,7 @@
         ${shellToast &&
         html`
           <div
-            style=${{ backgroundColor: THEME.primary, color: '#FFFFFF' }}
+            style=${{ backgroundColor: activeTheme.primary, color: '#FFFFFF' }}
             className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2"
           >
             <${CheckCircle2} className="w-4 h-4 text-emerald-200" />
@@ -4189,6 +4643,10 @@
           cloudSaving=${cloudSaving}
           onActivatePin=${handleActivatePin}
           onClearPin=${handleClearPin}
+          themeMode=${themeMode}
+          onToggleTheme=${handleToggleTheme}
+          progress=${progress}
+          setProgress=${setProgress}
         />
       </${React.Fragment}>
     `;

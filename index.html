@@ -18,8 +18,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <script>window.__APP_VERSION__ = 'v1.2';</script>
     <script src="./vendor/tailwind.min.js"></script>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=7" />
   </head>
   <body>
     <div id="root">
@@ -42,21 +43,38 @@
     <script src="./vendor/react.min.js"></script>
     <script src="./vendor/react-dom.min.js"></script>
     <script src="./vendor/htm.min.js"></script>
-    <script src="./data/initialData.js"></script>
+    <script src="./data/initialData.js?v=7"></script>
 
     <!-- App Modules -->
-    <script src="./src/icons.js"></script>
-    <script src="./src/storage.js"></script>
-    <script src="./src/sheetSync.js"></script>
-    <script src="./src/mistakeBank.js"></script>
-    <script src="./src/useStickyHeader.js"></script>
-    <script src="./src/App.js"></script>
+    <script src="./src/icons.js?v=7"></script>
+    <script src="./src/storage.js?v=7"></script>
+    <script src="./src/sheetSync.js?v=7"></script>
+    <script src="./src/mistakeBank.js?v=7"></script>
+    <script src="./src/useStickyHeader.js?v=7"></script>
+    <script src="./src/App.js?v=7"></script>
 
-    <!-- Register Offline PWA Service Worker (when running over HTTP/HTTPS) -->
+    <!-- Register Offline PWA Service Worker with Automatic Update Reload -->
     <script>
       if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
+        var refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (refreshing) return;
+          refreshing = true;
+          window.location.reload();
+        });
+
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('./sw.js').catch(function () {});
+          navigator.serviceWorker
+            .register('./sw.js', { updateViaCache: 'none' })
+            .then(function (reg) {
+              reg.update().catch(function () {});
+              document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') {
+                  reg.update().catch(function () {});
+                }
+              });
+            })
+            .catch(function () {});
         });
       }
     </script>

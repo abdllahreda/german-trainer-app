@@ -1,20 +1,20 @@
-const CACHE_NAME = 'german-trainer-v6';
+const CACHE_NAME = 'german-trainer-v7';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=7',
   './manifest.webmanifest',
   './vendor/react.min.js',
   './vendor/react-dom.min.js',
   './vendor/htm.min.js',
   './vendor/tailwind.min.js',
-  './data/initialData.js',
-  './src/icons.js',
-  './src/storage.js',
-  './src/sheetSync.js',
-  './src/mistakeBank.js',
-  './src/useStickyHeader.js',
-  './src/App.js',
+  './data/initialData.js?v=7',
+  './src/icons.js?v=7',
+  './src/storage.js?v=7',
+  './src/sheetSync.js?v=7',
+  './src/mistakeBank.js?v=7',
+  './src/useStickyHeader.js?v=7',
+  './src/App.js?v=7',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -49,8 +49,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first bypassing stale HTTP cache when online, falling back to SW cache offline
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();

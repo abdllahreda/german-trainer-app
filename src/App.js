@@ -3292,6 +3292,28 @@
                 <div className="space-y-2">
                   <button
                     type="button"
+                    onClick=${async () => {
+                      try {
+                        if ('caches' in window) {
+                          const keys = await caches.keys();
+                          await Promise.all(keys.map((k) => caches.delete(k)));
+                        }
+                        if ('serviceWorker' in navigator) {
+                          const regs = await navigator.serviceWorker.getRegistrations();
+                          await Promise.all(regs.map((r) => r.update()));
+                        }
+                      } catch (e) {}
+                      window.location.reload();
+                    }}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
+                  >
+                    <${RefreshCw} className="w-4 h-4" />
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.2'})</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick=${() => {
                       window.AppStorage.exportBackupJson(data, examHistory, mistakesMap);
                       showToast('تم تنزيل النسخة الاحتياطية (JSON)');

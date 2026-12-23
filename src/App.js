@@ -320,6 +320,8 @@
     const [selectedArticleFilter, setSelectedArticleFilter] = useState('الكل');
     const [flashcardMode, setFlashcardMode] = useState(false);
     const [revealedCards, setRevealedCards] = useState({});
+    const [showAllCardDetails, setShowAllCardDetails] = useState(false);
+    const [expandedDetails, setExpandedDetails] = useState({});
 
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1325,6 +1327,10 @@
 
     const toggleRevealCard = (idx) => {
       setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    };
+
+    const toggleCardDetails = (idx) => {
+      setExpandedDetails((prev) => ({ ...prev, [idx]: !prev[idx] }));
     };
 
     const handleImportFile = (e) => {
@@ -3162,24 +3168,42 @@
           <!-- SECTION 2: SUMMARY, ANALYTICS & QUICK REVIEW -->
           ${activeTab === 'summary' &&
           html`
-            <main data-canvas-id="summary-section" className="space-y-4">
+            <main data-canvas-id="summary-section" className="space-y-2.5 sm:space-y-3">
               <!-- Layer 2: Controlling Filter Bar -->
               <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
                 <div
                   data-canvas-id="explorer-toolbar"
-                  className="flt-stick-inner flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs"
+                  className="flt-stick-inner flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 bg-white p-2 sm:p-2.5 rounded-2xl border border-black/[0.08] shadow-xs"
                 >
-                  <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
                     <div className="relative flex-1 min-w-0 sm:max-w-xs">
-                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <${Search} className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value=${searchQuery}
                         onChange=${(e) => setSearchQuery(e.target.value)}
                         placeholder="ابحث بالألمانية أو العربية..."
-                        className="w-full pr-9 pl-3 py-2 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                        className="w-full pr-8 pl-2.5 py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
                       />
                     </div>
+
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setShowAllCardDetails(!showAllCardDetails);
+                        setExpandedDetails({});
+                      }}
+                      style=${
+                        showAllCardDetails
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      title="إظهار أو إخفاء الملاحظات في كل البطاقات"
+                    >
+                      <${BookOpen} className="w-3.5 h-3.5" />
+                      <span>ملاحظات</span>
+                    </button>
 
                     <button
                       type="button"
@@ -3192,18 +3216,18 @@
                           ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
-                      className="flex sm:hidden items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
                     >
-                      ${flashcardMode ? html`<${EyeOff} className="w-4 h-4" />` : html`<${Eye} className="w-4 h-4" />`}
+                      ${flashcardMode ? html`<${EyeOff} className="w-3.5 h-3.5" />` : html`<${Eye} className="w-3.5 h-3.5" />`}
                       <span>مراجعة</span>
                     </button>
                   </div>
 
-                  <div className="flt-controls-row flex sm:flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                  <div className="flt-controls-row flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
                     <select
                       value=${selectedLesson}
                       onChange=${(e) => setSelectedLesson(e.target.value)}
-                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
                     >
                       <option value="الكل">كل الدروس (${availableLessons.length})</option>
                       ${availableLessons.map(
@@ -3214,7 +3238,7 @@
                     <select
                       value=${selectedCategory}
                       onChange=${(e) => setSelectedCategory(e.target.value)}
-                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[175px] sm:max-w-[220px]"
+                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[165px] sm:max-w-[200px]"
                     >
                       <option value="الكل">كل التصنيفات (${availableCategories.length})</option>
                       ${availableCategories.map(
@@ -3225,7 +3249,7 @@
                     <select
                       value=${selectedArticleFilter}
                       onChange=${(e) => setSelectedArticleFilter(e.target.value)}
-                      className="px-2.5 sm:px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
+                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
                     >
                       <option value="الكل">كل الأدوات (${availableArticles.length})</option>
                       ${availableArticles.map(
@@ -3234,10 +3258,24 @@
                     </select>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-2.5 shrink-0">
-                    <span className="text-xs font-semibold text-slate-500">
-                      النتائج: ${filteredItems.length}
-                    </span>
+                  <div className="hidden sm:flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setShowAllCardDetails(!showAllCardDetails);
+                        setExpandedDetails({});
+                      }}
+                      style=${
+                        showAllCardDetails
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                      title="عرض الملاحظات وتفاصيل الورقة داخل كل البطاقات"
+                    >
+                      <${BookOpen} className="w-3.5 h-3.5" />
+                      <span>${showAllCardDetails ? 'عرض مضغوط' : 'إظهار الملاحظات'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick=${() => {
@@ -3249,17 +3287,17 @@
                           ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                     >
-                      ${flashcardMode ? html`<${EyeOff} className="w-4 h-4" />` : html`<${Eye} className="w-4 h-4" />`}
-                      <span>وضع المراجعة السريعة</span>
+                      ${flashcardMode ? html`<${EyeOff} className="w-3.5 h-3.5" />` : html`<${Eye} className="w-3.5 h-3.5" />`}
+                      <span>مراجعة سريعة</span>
                     </button>
                   </div>
                 </div>
               </div>
 
               <!-- Layer 1: Reading Context Strip (Pinned cleanly at top when scrolling down) -->
-              <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold">
+              <div className="reading-context-stick rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-semibold">
                 <div className="truncate text-teal-950">
                   <span>${summaryContextLabel}</span>
                   <span className="mx-1.5 opacity-40">|</span>
@@ -3283,156 +3321,187 @@
                 `}
               </div>
 
-              <!-- Vocabulary Cards Grid -->
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <!-- Vocabulary Cards Grid (High-density scannable layout: 6-9 cards on laptop, 3-4 on iPhone) -->
+              <div
+                className=${`grid gap-2.5 sm:gap-3 ${
+                  showAllCardDetails
+                    ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                }`}
+              >
                 ${filteredItems.map((it) => {
                   const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
+                  const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning);
+                  const detailsVisible = showAllCardDetails || !!expandedDetails[it.index_];
+                  const mKey = window.MistakeBank.getItemKey(it);
+                  const isFlagged = activeMistakeKeySet.has(mKey);
 
                   return html`
                     <div
                       key=${it.index_}
-                      className="group bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                      className="group bg-white rounded-2xl border border-black/[0.09] shadow-xs p-2.5 sm:p-3 flex flex-col justify-between gap-1.5 hover:shadow-md transition-shadow"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
+                      <!-- Compact Top Meta + Inline Actions Row (eliminates bulky separate footer) -->
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span
                             style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[180px]"
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[130px] sm:max-w-[155px]"
                           >
                             ${it.category}
                           </span>
+                          <span className="text-[10px] text-slate-400 truncate max-w-[85px]">
+                            ${it.lesson.replace(/\s*\([^)]*\)/, '')}
+                          </span>
                           ${!it.articleKey &&
+                          it.articleRaw &&
+                          it.articleRaw !== '—' &&
                           html`
                             <span
                               style=${{ backgroundColor: artStyle.bg, color: artStyle.fg }}
-                              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0"
+                              className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 truncate max-w-[72px]"
                             >
-                              ${it.articleRaw || '—'}
+                              ${it.articleRaw.replace(/^—\s*/, '').replace(/[()]/g, '')}
                             </span>
                           `}
                         </div>
 
-                        <div dir="ltr" className="flex items-center justify-between gap-2 pt-1">
-                          <div className="text-xl font-bold text-slate-900">
-                            ${it.articleKey &&
-                            html`
-                              <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
-                                ${it.articleKey}
-                              </span>
-                            `}
-                            ${it.german}
-                          </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
-                            onClick=${() =>
-                              speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                            onClick=${() => {
+                              if (isFlagged) {
+                                setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                showToast('تمت الإزالة من بنك الأخطاء');
+                              } else {
+                                const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                if (res.added) {
+                                  setMistakesMap(res.nextMap);
+                                  showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                }
+                              }
+                            }}
+                            style=${
+                              isFlagged
+                                ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                                : undefined
                             }
-                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                            className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
-                            title="استماع للنطق بالألمانية"
+                            className=${`p-1 rounded-lg transition-colors ${
+                              isFlagged
+                                ? 'opacity-100'
+                                : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
+                            }`}
+                            title=${isFlagged ? 'موجودة في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء للمراجعة'}
                           >
-                            <${Volume2} className="w-4 h-4" />
+                            <${Flag} className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick=${() => openEditDrawer(it)}
+                            className="p-1 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
+                            title="تعديل"
+                          >
+                            <${Pencil} className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick=${() => handleDeleteItem(it)}
+                            className="p-1 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
+                            title="حذف"
+                          >
+                            <${Trash2} className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                      </div>
 
-                        ${isRevealed
-                          ? html`
-                              <div className="space-y-1.5">
-                                <div className="text-base font-bold text-teal-800">${it.arabic}</div>
-                                ${it.ipa &&
+                      <!-- German Word + Audio Speaker -->
+                      <div dir="ltr" className="flex items-center justify-between gap-2">
+                        <div className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                          ${it.articleKey &&
+                          html`
+                            <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
+                              ${it.articleKey}
+                            </span>
+                          `}
+                          ${it.german}
+                        </div>
+                        <button
+                          type="button"
+                          onClick=${() =>
+                            speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                          }
+                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                          className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
+                          title="استماع للنطق بالألمانية"
+                        >
+                          <${Volume2} className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <!-- Meaning + Compact IPA + Optional Expandable Notes -->
+                      ${isRevealed
+                        ? html`
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-sm sm:text-base font-bold text-teal-800 leading-snug">
+                                  ${it.arabic}
+                                </div>
+                                ${hasExtraDetails &&
+                                !showAllCardDetails &&
                                 html`
-                                  <div
-                                    dir="rtl"
-                                    className="text-base font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1.5 rounded-lg tracking-wide"
+                                  <button
+                                    type="button"
+                                    onClick=${() => toggleCardDetails(it.index_)}
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                    className="text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
                                   >
-                                    ${renderPhoneticText(it.ipa)}
-                                  </div>
-                                `}
-                                ${(it.sheetPron || it.sheetMeaning) &&
-                                html`
-                                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                                    ${it.sheetPron && html`<span>نطق الورقة: ${it.sheetPron}</span>`}
-                                    ${it.sheetMeaning && html`<span>معنى الورقة: ${it.sheetMeaning}</span>`}
-                                  </div>
-                                `}
-                                ${it.notes &&
-                                html`
-                                  <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
-                                    ${it.notes}
-                                  </p>
+                                    ${detailsVisible ? 'إخفاء ▲' : 'ملاحظة ▾'}
+                                  </button>
                                 `}
                               </div>
-                            `
-                          : html`
-                              <button
-                                type="button"
-                                onClick=${() => toggleRevealCard(it.index_)}
-                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                className="w-full py-2.5 rounded-xl text-xs font-bold mt-2"
-                              >
-                                اضغط لإظهار المعنى والنطق
-                              </button>
-                            `}
-                      </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-xs text-slate-400">
-                        <span>${it.lesson}</span>
-                        <div className="flex items-center gap-1">
-                          ${(() => {
-                            const mKey = window.MistakeBank.getItemKey(it);
-                            const isFlagged = activeMistakeKeySet.has(mKey);
-                            return html`
-                              <button
-                                type="button"
-                                onClick=${() => {
-                                  if (isFlagged) {
-                                    setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
-                                    showToast('تمت الإزالة من بنك الأخطاء');
-                                  } else {
-                                    const res = window.MistakeBank.addManualMistake(mistakesMap, it);
-                                    if (res.added) {
-                                      setMistakesMap(res.nextMap);
-                                      showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
-                                    }
-                                  }
-                                }}
-                                style=${
-                                  isFlagged
-                                    ? { backgroundColor: '#FCE7F3', color: THEME.accent }
-                                    : undefined
-                                }
-                                className=${`p-1.5 rounded-lg transition-colors ${
-                                  isFlagged
-                                    ? 'opacity-100'
-                                    : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-pink-50 text-slate-500 hover:text-pink-700'
-                                }`}
-                                title=${isFlagged ? 'موجودة في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء للمراجعة'}
-                              >
-                                <${Flag} className="w-3.5 h-3.5" />
-                              </button>
-                            `;
-                          })()}
-                          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                              ${it.ipa &&
+                              html`
+                                <div
+                                  dir="rtl"
+                                  className="text-xs sm:text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2 py-1 rounded-lg tracking-wide"
+                                >
+                                  ${renderPhoneticText(it.ipa)}
+                                </div>
+                              `}
+
+                              ${detailsVisible &&
+                              hasExtraDetails &&
+                              html`
+                                <div className="space-y-1 pt-0.5">
+                                  ${(it.sheetPron || it.sheetMeaning) &&
+                                  html`
+                                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                                      ${it.sheetPron && html`<span>نطق الورقة: ${it.sheetPron}</span>`}
+                                      ${it.sheetMeaning && html`<span>معنى الورقة: ${it.sheetMeaning}</span>`}
+                                    </div>
+                                  `}
+                                  ${it.notes &&
+                                  html`
+                                    <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
+                                      ${it.notes}
+                                    </p>
+                                  `}
+                                </div>
+                              `}
+                            </div>
+                          `
+                        : html`
                             <button
                               type="button"
-                              onClick=${() => openEditDrawer(it)}
-                              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
-                              title="تعديل"
+                              onClick=${() => toggleRevealCard(it.index_)}
+                              style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                              className="w-full py-2 rounded-xl text-xs font-bold mt-0.5"
                             >
-                              <${Pencil} className="w-3.5 h-3.5" />
+                              اضغط لإظهار المعنى والنطق
                             </button>
-                            <button
-                              type="button"
-                              onClick=${() => handleDeleteItem(it)}
-                              className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
-                              title="حذف"
-                            >
-                              <${Trash2} className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+                          `}
                     </div>
                   `;
                 })}
@@ -4239,7 +4308,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.11'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.12'})</span>
                   </button>
 
                   <button

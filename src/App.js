@@ -2733,32 +2733,6 @@
                           </div>
 
                           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                            ${currentQuestionIndex > 0 &&
-                            html`
-                              <button
-                                type="button"
-                                onClick=${handlePrevQuestion}
-                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap"
-                                title="العودة للسؤال السابق"
-                              >
-                                <${ChevronRight} className="w-3.5 h-3.5" />
-                                <span>السابق</span>
-                              </button>
-                            `}
-                            ${currentQuestionIndex < highestQuestionIndex &&
-                            html`
-                              <button
-                                type="button"
-                                onClick=${handleNextQuestion}
-                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap"
-                                title="التقدم للسؤال التالي"
-                              >
-                                <span>التالي</span>
-                                <${ChevronLeft} className="w-3.5 h-3.5" />
-                              </button>
-                            `}
                             <span className="text-[11px] sm:text-xs font-mono text-slate-500 whitespace-nowrap">
                               ${(currentQuestionIndex % quizQuestions.length) + 1}/${quizQuestions.length}
                             </span>
@@ -3229,19 +3203,19 @@
                           </form>
                         `}
 
-                        <!-- Instant Feedback & Goethe Expert Notes -->
-                        ${selectedAnswer !== null &&
-                        html`
-                          <div
-                            ref=${feedbackPanelRef}
-                            style=${{
-                              backgroundColor: isQuestionCorrect
-                                ? THEME.status.success.bg
-                                : THEME.status.danger.bg,
-                              color: isQuestionCorrect ? THEME.status.success.fg : THEME.status.danger.fg,
-                            }}
-                            className="mt-6 p-4 sm:p-5 rounded-2xl border border-black/[0.08] space-y-3"
-                          >
+                        <!-- Instant Feedback & Goethe Expert Notes + Permanent Bottom Navigation Footer -->
+                        <div ref=${feedbackPanelRef}>
+                          ${selectedAnswer !== null &&
+                          html`
+                            <div
+                              style=${{
+                                backgroundColor: isQuestionCorrect
+                                  ? THEME.status.success.bg
+                                  : THEME.status.danger.bg,
+                                color: isQuestionCorrect ? THEME.status.success.fg : THEME.status.danger.fg,
+                              }}
+                              className="mt-5 p-4 sm:p-5 rounded-2xl border border-black/[0.08] space-y-3"
+                            >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
                                 ${isQuestionCorrect
@@ -3550,26 +3524,30 @@
                                 `;
                               })()}
                             </div>
+                          </div>
+                        `}
 
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              ${currentQuestionIndex > 0
-                                ? html`
-                                    <button
-                                      type="button"
-                                      onClick=${handlePrevQuestion}
-                                      style=${{ backgroundColor: THEME.card, color: THEME.fg }}
-                                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm font-bold shadow-xs"
-                                    >
-                                      <${ChevronRight} className="w-4 h-4" />
-                                      <span>السؤال السابق</span>
-                                    </button>
-                                  `
-                                : html`<span />`}
+                          <!-- Persistent Quiz Bottom Navigation Bar: Previous always visible; Next appears when answered or reviewing -->
+                          <div className="mt-4 pt-3 border-t border-black/[0.07] flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled=${currentQuestionIndex <= 0}
+                              onClick=${handlePrevQuestion}
+                              style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-black/[0.08] text-xs sm:text-sm font-bold disabled:opacity-40 transition-opacity"
+                              title="العودة للسؤال السابق"
+                            >
+                              <${ChevronRight} className="w-4 h-4" />
+                              <span>السؤال السابق</span>
+                            </button>
+
+                            ${(selectedAnswer !== null || currentQuestionIndex < highestQuestionIndex) &&
+                            html`
                               <button
                                 type="button"
                                 onClick=${handleNextQuestion}
                                 style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                                className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm"
                               >
                                 <span>
                                   ${quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
@@ -3580,9 +3558,9 @@
                                 </span>
                                 <${ChevronLeft} className="w-4 h-4" />
                               </button>
-                            </div>
+                            `}
                           </div>
-                        `}
+                        </div>
                       </div>
                     `
                   : quizFormat === 'mistakes'
@@ -5849,7 +5827,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.18'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.19'})</span>
                   </button>
 
                   <button

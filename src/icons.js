@@ -113,6 +113,7 @@
       ['path', { d: 'M12 17h.01' }],
     ]),
     ChevronLeft: makeIcon([['path', { d: 'm15 18-6-6 6-6' }]]),
+    ChevronRight: makeIcon([['path', { d: 'm9 18 6-6-6-6' }]]),
     Trophy: makeIcon([
       ['path', { d: 'M6 9H4.5a2.5 2.5 0 0 1 0-5H6' }],
       ['path', { d: 'M18 9h1.5a2.5 2.5 0 0 0 0-5H18' }],

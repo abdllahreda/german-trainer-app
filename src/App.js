@@ -20,6 +20,7 @@
     EyeOff,
     HelpCircle,
     ChevronLeft,
+    ChevronRight,
     Trophy,
     History,
     Database,
@@ -116,10 +117,26 @@
     return { bg: '#E4E7EC', fg: '#374151', label: 'أخرى' };
   }
 
+  let speakBlankTimer = null;
+
+  function clearPendingSpeech() {
+    if (speakBlankTimer) {
+      clearTimeout(speakBlankTimer);
+      speakBlankTimer = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {
+        // Ignore
+      }
+    }
+  }
+
   function speakGerman(text, rate = 0.92) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
     try {
-      window.speechSynthesis.cancel();
+      clearPendingSpeech();
       const utterance = new SpeechSynthesisUtterance(String(text).trim());
       utterance.lang = 'de-DE';
       utterance.rate = rate;
@@ -129,6 +146,46 @@
         voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
       if (deVoice) utterance.voice = deVoice;
       window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      // Ignore speech synthesis errors in restricted environments
+    }
+  }
+
+  // Speak a blanked "missing word" sentence without spoiling the answer:
+  // speaks the visible chunks only, pausing silently for 600ms where "_____" appears.
+  function speakGermanWithBlank(blankedText, rate = 0.92) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !blankedText) return;
+    try {
+      clearPendingSpeech();
+      const parts = String(blankedText)
+        .split(/_{2,}/)
+        .map((p) => p.replace(/^[\s,;:]+|[\s]+$/g, '').trim())
+        .filter((p) => /[A-Za-zÄÖÜäöüß0-9]/.test(p));
+      if (parts.length === 0) return;
+
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const deVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase() === 'de-de') ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
+
+      const speakPart = (idx) => {
+        if (idx >= parts.length) return;
+        const utt = new SpeechSynthesisUtterance(parts[idx]);
+        utt.lang = 'de-DE';
+        utt.rate = rate;
+        if (deVoice) utt.voice = deVoice;
+        if (idx + 1 < parts.length) {
+          utt.onend = () => {
+            speakBlankTimer = setTimeout(() => {
+              speakBlankTimer = null;
+              speakPart(idx + 1);
+            }, 600);
+          };
+        }
+        window.speechSynthesis.speak(utt);
+      };
+
+      speakPart(0);
     } catch (e) {
       // Ignore speech synthesis errors in restricted environments
     }
@@ -398,6 +455,9 @@
     const [quizStats, setQuizStats] = useState({ correct: 0, total: 0, streak: 0 });
     const [quizSeed, setQuizSeed] = useState(1);
     const [examFinished, setExamFinished] = useState(false);
+    const [questionSnapshots, setQuestionSnapshots] = useState({});
+    const [highestQuestionIndex, setHighestQuestionIndex] = useState(0);
+    const navigatingHistoryRef = useRef(false);
 
     // Mistake Bank UI state
     const [mistakesSessionKeys, setMistakesSessionKeys] = useState([]);
@@ -422,6 +482,7 @@
     const [showCardMetaTags, setShowCardMetaTags] = useState(false);
     const [summaryViewMode, setSummaryViewMode] = useState('cards'); // 'cards' | 'list'
     const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, alignRight, pinned }
+    const [quizMetaPopover, setQuizMetaPopover] = useState(null); // { flipUp, alignRight, pinned }
 
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -822,6 +883,8 @@
           }
 
           if (distractors.length >= 3) {
+            const optionItemsByArabic = {};
+            for (const d of distractors) optionItemsByArabic[d.arabic] = d;
             candidates.push({
               id: `m-${it.index_}-${quizSeed}`,
               type: 'meaning',
@@ -829,6 +892,7 @@
               prompt: 'ما المعنى العربي الصحيح للكلمة/العبارة:',
               target: it.german,
               options: shuffleArray([it.arabic, ...distractors.map((d) => d.arabic)]),
+              optionItemsByArabic,
               correctAnswer: it.arabic,
             });
           }
@@ -888,6 +952,7 @@
         for (const it of tfPool) {
           const makeTrue = Math.random() < 0.5;
           let proposed = it.arabic;
+          let proposedItem = null;
           if (!makeTrue) {
             const others = shuffleArray(
               items.filter(
@@ -907,8 +972,10 @@
             const picked = others[0] || fallback[0];
             if (!picked) continue;
             proposed = picked.arabic;
+            proposedItem = picked;
           }
           let correctionOptions = [];
+          const optionItemsByArabic = {};
           if (!makeTrue) {
             const validOthers = items.filter(
               (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
@@ -922,6 +989,7 @@
               if (!used.has(c.arabic)) {
                 used.add(c.arabic);
                 distractors.push(c.arabic);
+                optionItemsByArabic[c.arabic] = c;
               }
             }
             correctionOptions = shuffleArray([it.arabic, ...distractors]);
@@ -933,8 +1001,10 @@
             prompt: 'هل المعنى العربي التالي صحيح لهذه الكلمة/الجملة؟',
             target: it.german,
             proposedMeaning: proposed,
+            proposedItem,
             trueMeaning: it.arabic,
             correctionOptions,
+            optionItemsByArabic,
             options: ['صح', 'خطأ'],
             correctAnswer: makeTrue ? 'صح' : 'خطأ',
           });
@@ -1019,12 +1089,15 @@
           }
 
           if (distractors.length >= 3) {
+            const optionItemsByArabic = {};
+            for (const d of distractors) optionItemsByArabic[d.arabic] = d;
             candidates.push({
               id: `l-${it.index_}-${quizSeed}`,
               type: 'listening',
               item: it,
               prompt: 'استمع جيداً للكلمة أو الجملة بالألمانية ثم اختر المعنى العربي الصحيح:',
               options: shuffleArray([it.arabic, ...distractors.map((d) => d.arabic)]),
+              optionItemsByArabic,
               correctAnswer: it.arabic,
             });
           }
@@ -1099,6 +1172,7 @@
 
     // 1. Auto-scroll to True/False correction options when "خطأ" reveals them
     useEffect(() => {
+      if (navigatingHistoryRef.current) return;
       if (tfFollowUpActive && tfFollowUpRef.current) {
         scrollIntoViewIfNeeded(tfFollowUpRef.current, 70);
       }
@@ -1106,6 +1180,10 @@
 
     // 2. Auto-scroll to Feedback Panel + "السؤال التالي" button after answering ANY question type
     useEffect(() => {
+      if (navigatingHistoryRef.current) {
+        navigatingHistoryRef.current = false;
+        return;
+      }
       if (selectedAnswer !== null && feedbackPanelRef.current) {
         if (writingInputRef.current && document.activeElement === writingInputRef.current) {
           try {
@@ -1116,16 +1194,16 @@
       }
     }, [selectedAnswer]);
 
-    // 3. Auto-scroll cleanly back to the top when advancing to the next question or showing Exam Results
+    // 3. Auto-scroll cleanly back to the top when moving between questions or showing Exam Results
     useEffect(() => {
-      if (activeTab === 'quiz' && (currentQuestionIndex > 0 || examFinished)) {
+      if (activeTab === 'quiz') {
         if (window.scrollY > 24) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
     }, [currentQuestionIndex, examFinished]);
 
-    const recordQuizMistakeOutcome = (question, isCorrect) => {
+    const recordQuizMistakeOutcome = (question, isCorrect, extraWrongItem = null) => {
       if (!question || !question.item) return;
       const itemKey = window.MistakeBank.getItemKey(question.item);
       if (window.ProgressTracker) {
@@ -1143,13 +1221,35 @@
           setLastMistakeEvent(null);
         }
       } else {
-        const res = window.MistakeBank.recordWrong(mistakesMap, question.item, question.type);
-        if (res.record) {
-          setMistakesMap(res.nextMap);
-          setLastMistakeEvent({
-            type: 'added',
-            wrongCount: res.record.wrongCount,
-          });
+        const res1 = window.MistakeBank.recordWrong(mistakesMap, question.item, question.type);
+        let nextMap = res1.nextMap || mistakesMap;
+        let addedSecond = null;
+
+        if (extraWrongItem) {
+          const extraKey = window.MistakeBank.getItemKey(extraWrongItem);
+          if (extraKey && extraKey !== itemKey) {
+            const res2 = window.MistakeBank.recordWrong(nextMap, extraWrongItem, question.type);
+            if (res2.record) {
+              nextMap = res2.nextMap;
+              addedSecond = extraWrongItem;
+            }
+          }
+        }
+
+        if (res1.record) {
+          setMistakesMap(nextMap);
+          if (addedSecond) {
+            setLastMistakeEvent({
+              type: 'added_double',
+              wrongCount: res1.record.wrongCount,
+              extraGerman: `${addedSecond.articleKey ? `${addedSecond.articleKey} ` : ''}${addedSecond.german}`,
+            });
+          } else {
+            setLastMistakeEvent({
+              type: 'added',
+              wrongCount: res1.record.wrongCount,
+            });
+          }
         }
       }
     };
@@ -1172,6 +1272,8 @@
       setWritingResult(null);
       setWritingHintShown(false);
       setLastMistakeEvent(null);
+      setQuestionSnapshots({});
+      setHighestQuestionIndex(0);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
       setExamFinished(false);
@@ -1182,6 +1284,7 @@
 
     const handleSelectOption = (opt) => {
       if (selectedAnswer !== null || tfFollowUpActive || !currentQuestion) return;
+      navigatingHistoryRef.current = false;
       if (
         currentQuestion.type === 'truefalse' &&
         currentQuestion.correctAnswer === 'خطأ' &&
@@ -1194,7 +1297,25 @@
       }
       setSelectedAnswer(opt);
       const isCorrect = opt === currentQuestion.correctAnswer;
-      recordQuizMistakeOutcome(currentQuestion, isCorrect);
+      let extraWrongItem = null;
+      if (!isCorrect) {
+        if (currentQuestion.type === 'truefalse' && currentQuestion.proposedItem) {
+          extraWrongItem = currentQuestion.proposedItem;
+        } else if (
+          (currentQuestion.type === 'meaning' || currentQuestion.type === 'listening') &&
+          currentQuestion.optionItemsByArabic &&
+          currentQuestion.optionItemsByArabic[opt]
+        ) {
+          extraWrongItem = currentQuestion.optionItemsByArabic[opt];
+        } else if (currentQuestion.type === 'missing' && opt) {
+          const cleanOpt = String(opt).trim().toLowerCase();
+          extraWrongItem =
+            items.find(
+              (x) => x.german && x.german.trim().toLowerCase() === cleanOpt && x.arabic && x.arabic !== '—'
+            ) || null;
+        }
+      }
+      recordQuizMistakeOutcome(currentQuestion, isCorrect, extraWrongItem);
       setQuizStats((prev) => ({
         correct: prev.correct + (isCorrect ? 1 : 0),
         total: prev.total + 1,
@@ -1204,10 +1325,15 @@
 
     const handleSelectTfCorrection = (opt) => {
       if (tfFollowUpAnswer !== null || !currentQuestion) return;
+      navigatingHistoryRef.current = false;
       setTfFollowUpAnswer(opt);
       setSelectedAnswer('خطأ');
       const isCorrect = opt === currentQuestion.trueMeaning;
-      recordQuizMistakeOutcome(currentQuestion, isCorrect);
+      const extraWrongItem =
+        !isCorrect && currentQuestion.optionItemsByArabic && currentQuestion.optionItemsByArabic[opt]
+          ? currentQuestion.optionItemsByArabic[opt]
+          : null;
+      recordQuizMistakeOutcome(currentQuestion, isCorrect, extraWrongItem);
       setQuizStats((prev) => ({
         correct: prev.correct + (isCorrect ? 1 : 0),
         total: prev.total + 1,
@@ -1228,6 +1354,7 @@
 
     const handleCheckSentence = () => {
       if (!currentQuestion || builtTokens.length === 0 || selectedAnswer !== null) return;
+      navigatingHistoryRef.current = false;
       const userSentence = builtTokens.map((t) => t.text).join(' ');
       const isCorrect = userSentence.toLowerCase() === currentQuestion.correctSentence.toLowerCase();
       setSelectedAnswer(userSentence);
@@ -1262,6 +1389,7 @@
       if (e && e.preventDefault) e.preventDefault();
       if (!currentQuestion || selectedAnswer !== null) return;
       if (!writingInput.trim()) return;
+      navigatingHistoryRef.current = false;
       const evalRes = evaluateGermanWriting(writingInput, currentQuestion.item);
       setWritingResult(evalRes);
       setSelectedAnswer(writingInput.trim());
@@ -1275,6 +1403,7 @@
 
     const handleRevealWriting = () => {
       if (!currentQuestion || selectedAnswer !== null) return;
+      navigatingHistoryRef.current = false;
       const evalRes = evaluateGermanWriting('', currentQuestion.item);
       setWritingResult(evalRes);
       setSelectedAnswer('—');
@@ -1286,7 +1415,61 @@
       }));
     };
 
+    const applyQuestionSnapshot = (snap) => {
+      if (snap) {
+        setSelectedAnswer(snap.selectedAnswer ?? null);
+        setTfFollowUpActive(Boolean(snap.tfFollowUpActive));
+        setTfFollowUpAnswer(snap.tfFollowUpAnswer ?? null);
+        setBuiltTokens(Array.isArray(snap.builtTokens) ? snap.builtTokens : []);
+        setWritingInput(snap.writingInput || '');
+        setWritingResult(snap.writingResult ?? null);
+        setWritingHintShown(Boolean(snap.writingHintShown));
+        setLastMistakeEvent(snap.lastMistakeEvent ?? null);
+      } else {
+        setSelectedAnswer(null);
+        setTfFollowUpActive(false);
+        setTfFollowUpAnswer(null);
+        setBuiltTokens([]);
+        setWritingInput('');
+        setWritingResult(null);
+        setWritingHintShown(false);
+        setLastMistakeEvent(null);
+      }
+    };
+
+    const captureCurrentSnapshot = () => ({
+      selectedAnswer,
+      tfFollowUpActive,
+      tfFollowUpAnswer,
+      builtTokens,
+      writingInput,
+      writingResult,
+      writingHintShown,
+      lastMistakeEvent,
+    });
+
+    const handlePrevQuestion = () => {
+      if (currentQuestionIndex <= 0) return;
+      clearPendingSpeech();
+      setQuizMetaPopover(null);
+      const targetIdx = currentQuestionIndex - 1;
+      const nextSnaps = {
+        ...questionSnapshots,
+        [currentQuestionIndex]: captureCurrentSnapshot(),
+      };
+      setQuestionSnapshots(nextSnaps);
+      navigatingHistoryRef.current = true;
+      applyQuestionSnapshot(nextSnaps[targetIdx]);
+      setCurrentQuestionIndex(targetIdx);
+    };
+
     const handleNextQuestion = () => {
+      clearPendingSpeech();
+      setQuizMetaPopover(null);
+      const nextSnaps = {
+        ...questionSnapshots,
+        [currentQuestionIndex]: captureCurrentSnapshot(),
+      };
       if (quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length) {
         const totalQ = quizQuestions.length;
         const pct = totalQ > 0 ? Math.round((quizStats.correct / totalQ) * 100) : 0;
@@ -1305,37 +1488,29 @@
           },
           ...prev,
         ]);
+        setQuestionSnapshots({});
+        setHighestQuestionIndex(0);
         setExamFinished(true);
-        setSelectedAnswer(null);
-        setTfFollowUpActive(false);
-        setTfFollowUpAnswer(null);
-        setBuiltTokens([]);
-        setLastMistakeEvent(null);
+        applyQuestionSnapshot(null);
         return;
       }
-      setSelectedAnswer(null);
-      setTfFollowUpActive(false);
-      setTfFollowUpAnswer(null);
-      setBuiltTokens([]);
-      setWritingInput('');
-      setWritingResult(null);
-      setWritingHintShown(false);
-      setLastMistakeEvent(null);
-      setCurrentQuestionIndex((prev) => prev + 1);
+      const targetIdx = currentQuestionIndex + 1;
+      setQuestionSnapshots(nextSnaps);
+      setHighestQuestionIndex((prev) => Math.max(prev, targetIdx));
+      navigatingHistoryRef.current = Boolean(nextSnaps[targetIdx] && nextSnaps[targetIdx].selectedAnswer !== null);
+      applyQuestionSnapshot(nextSnaps[targetIdx]);
+      setCurrentQuestionIndex(targetIdx);
     };
 
     const handleResetQuiz = () => {
+      clearPendingSpeech();
+      setQuizMetaPopover(null);
       if (quizFormat === 'mistakes') {
         setMistakesSessionKeys(activeMistakes.map((m) => m.key));
       }
-      setSelectedAnswer(null);
-      setTfFollowUpActive(false);
-      setTfFollowUpAnswer(null);
-      setBuiltTokens([]);
-      setWritingInput('');
-      setWritingResult(null);
-      setWritingHintShown(false);
-      setLastMistakeEvent(null);
+      setQuestionSnapshots({});
+      setHighestQuestionIndex(0);
+      applyQuestionSnapshot(null);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
       setExamFinished(false);
@@ -1445,13 +1620,21 @@
       return { flipUp, alignRight };
     };
 
-    // Close pinned note popover when clicking anywhere outside
+    // Close pinned note / quiz-meta popovers when clicking anywhere outside
     useEffect(() => {
-      if (!activeNotePopover || !activeNotePopover.pinned) return;
-      const onDocClick = () => setActiveNotePopover(null);
+      if (
+        !(activeNotePopover && activeNotePopover.pinned) &&
+        !(quizMetaPopover && quizMetaPopover.pinned)
+      ) {
+        return;
+      }
+      const onDocClick = () => {
+        setActiveNotePopover(null);
+        setQuizMetaPopover(null);
+      };
       document.addEventListener('click', onDocClick);
       return () => document.removeEventListener('click', onDocClick);
-    }, [activeNotePopover]);
+    }, [activeNotePopover, quizMetaPopover]);
 
     const handleImportFile = (e) => {
       const file = e.target.files && e.target.files[0];
@@ -1814,6 +1997,8 @@
       setTfFollowUpAnswer(null);
       setBuiltTokens([]);
       setLastMistakeEvent(null);
+      setQuestionSnapshots({});
+      setHighestQuestionIndex(0);
       setCurrentQuestionIndex(0);
       setQuizStats({ correct: 0, total: 0, streak: 0 });
       setExamFinished(false);
@@ -2070,11 +2255,9 @@
                               setMistakesSessionKeys(activeMistakes.map((x) => x.key));
                             }
                             setQuizFormat(m.id);
-                            setSelectedAnswer(null);
-                            setTfFollowUpActive(false);
-                            setTfFollowUpAnswer(null);
-                            setBuiltTokens([]);
-                            setLastMistakeEvent(null);
+                            setQuestionSnapshots({});
+                            setHighestQuestionIndex(0);
+                            applyQuestionSnapshot(null);
                             setCurrentQuestionIndex(0);
                             setQuizStats({ correct: 0, total: 0, streak: 0 });
                             setExamFinished(false);
@@ -2114,10 +2297,9 @@
                       value=${quizLessonFilter}
                       onChange=${(e) => {
                         setQuizLessonFilter(e.target.value);
-                        setSelectedAnswer(null);
-                        setTfFollowUpActive(false);
-                        setTfFollowUpAnswer(null);
-                        setBuiltTokens([]);
+                        setQuestionSnapshots({});
+                        setHighestQuestionIndex(0);
+                        applyQuestionSnapshot(null);
                         setCurrentQuestionIndex(0);
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
@@ -2134,10 +2316,9 @@
                       value=${quizCategoryFilter}
                       onChange=${(e) => {
                         setQuizCategoryFilter(e.target.value);
-                        setSelectedAnswer(null);
-                        setTfFollowUpActive(false);
-                        setTfFollowUpAnswer(null);
-                        setBuiltTokens([]);
+                        setQuestionSnapshots({});
+                        setHighestQuestionIndex(0);
+                        applyQuestionSnapshot(null);
                         setCurrentQuestionIndex(0);
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
@@ -2154,10 +2335,9 @@
                       value=${quizQuestionType}
                       onChange=${(e) => {
                         setQuizQuestionType(e.target.value);
-                        setSelectedAnswer(null);
-                        setTfFollowUpActive(false);
-                        setTfFollowUpAnswer(null);
-                        setBuiltTokens([]);
+                        setQuestionSnapshots({});
+                        setHighestQuestionIndex(0);
+                        applyQuestionSnapshot(null);
                         setCurrentQuestionIndex(0);
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
@@ -2274,24 +2454,139 @@
                   : currentQuestion
                   ? html`
                       <div ref=${quizCardRef} className="app-card bg-white rounded-2xl border p-3.5 sm:p-5 w-full max-w-4xl flex-1">
-                        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 mb-2.5 sm:mb-3.5">
-                          <span
-                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                            className="px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold truncate min-w-0 max-w-[155px] sm:max-w-[360px]"
-                            title=${`${currentQuestion.item.lesson} • ${currentQuestion.item.category}`}
-                          >
-                            ${currentQuestion.item.lesson} • ${currentQuestion.item.category}
-                          </span>
+                        <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2 mb-2.5 sm:mb-3">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <div
+                              className="relative shrink-0"
+                              onMouseEnter=${(e) => {
+                                const pos = computePopoverPlacement(e.currentTarget);
+                                setQuizMetaPopover((prev) =>
+                                  prev && prev.pinned ? prev : { ...pos, pinned: false }
+                                );
+                              }}
+                              onMouseLeave=${() => {
+                                setQuizMetaPopover((prev) => (prev && !prev.pinned ? null : prev));
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick=${(e) => {
+                                  e.stopPropagation();
+                                  const pos = computePopoverPlacement(e.currentTarget);
+                                  setQuizMetaPopover((prev) =>
+                                    prev && prev.pinned ? null : { ...pos, pinned: true }
+                                  );
+                                }}
+                                style=${
+                                  quizMetaPopover
+                                    ? {
+                                        backgroundColor: '#0284C7',
+                                        color: '#FFFFFF',
+                                        borderColor: '#0284C7',
+                                      }
+                                    : {
+                                        backgroundColor: 'transparent',
+                                        color: isDark ? '#6FAFD4' : '#4B8CB8',
+                                        borderColor: 'transparent',
+                                        '--note-hover-bg': isDark ? 'rgba(56, 189, 248, 0.2)' : '#E0F2FE',
+                                        '--note-hover-border': isDark
+                                          ? 'rgba(125, 211, 252, 0.36)'
+                                          : 'rgba(2, 132, 199, 0.28)',
+                                        '--note-hover-color': isDark ? '#7DD3FC' : '#0369A1',
+                                      }
+                                }
+                                className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
+                                  quizMetaPopover ? 'is-open' : ''
+                                }`}
+                                aria-label="تفاصيل الدرس والتصنيف"
+                                title="عرض الدرس والتصنيف"
+                              >
+                                <${Info} className="w-3.5 h-3.5" />
+                              </button>
+
+                              ${quizMetaPopover &&
+                              html`
+                                <div
+                                  dir="rtl"
+                                  onClick=${(e) => e.stopPropagation()}
+                                  style=${{
+                                    backgroundColor: THEME.card,
+                                    borderColor: isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7',
+                                  }}
+                                  className=${`note-floating-popover absolute ${
+                                    quizMetaPopover.alignRight ? 'right-0' : 'left-0'
+                                  } ${
+                                    quizMetaPopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  } z-40 w-60 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
+                                    <span
+                                      className="text-[11px] font-bold flex items-center gap-1"
+                                      style=${{ color: isDark ? '#7DD3FC' : '#0369A1' }}
+                                    >
+                                      <${Info} className="w-3.5 h-3.5 shrink-0" />
+                                      <span>تفاصيل السؤال</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick=${() => setQuizMetaPopover(null)}
+                                      className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
+                                      title="إغلاق"
+                                    >
+                                      <${X} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  <div
+                                    style=${{ backgroundColor: THEME.lane }}
+                                    className="text-xs text-slate-700 px-2.5 py-2 rounded-xl space-y-1"
+                                  >
+                                    <div><strong>الدرس:</strong> ${currentQuestion.item.lesson}</div>
+                                    <div><strong>التصنيف:</strong> ${currentQuestion.item.category}</div>
+                                  </div>
+                                </div>
+                              `}
+                            </div>
+                            <p className="text-xs sm:text-sm font-bold text-slate-700 leading-snug">
+                              ${currentQuestion.prompt}
+                            </p>
+                          </div>
+
                           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                            ${currentQuestionIndex > 0 &&
+                            html`
+                              <button
+                                type="button"
+                                onClick=${handlePrevQuestion}
+                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap"
+                                title="العودة للسؤال السابق"
+                              >
+                                <${ChevronRight} className="w-3.5 h-3.5" />
+                                <span>السابق</span>
+                              </button>
+                            `}
+                            ${currentQuestionIndex < highestQuestionIndex &&
+                            html`
+                              <button
+                                type="button"
+                                onClick=${handleNextQuestion}
+                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap"
+                                title="التقدم للسؤال التالي"
+                              >
+                                <span>التالي</span>
+                                <${ChevronLeft} className="w-3.5 h-3.5" />
+                              </button>
+                            `}
                             <span className="text-[11px] sm:text-xs font-mono text-slate-500 whitespace-nowrap">
                               ${(currentQuestionIndex % quizQuestions.length) + 1}/${quizQuestions.length}
                             </span>
                             <div
                               style=${{ backgroundColor: THEME.lane }}
-                              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap"
+                              className="flex items-center px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-mono font-semibold whitespace-nowrap"
+                              title="النتيجة الحالية"
                             >
                               <span>${quizStats.correct}/${quizStats.total}</span>
-                              <span style=${{ color: THEME.accent }}>🔥${quizStats.streak}</span>
                             </div>
                             <button
                               type="button"
@@ -2303,10 +2598,6 @@
                             </button>
                           </div>
                         </div>
-
-                        <p className="text-xs sm:text-sm font-medium text-slate-600 mb-2 sm:mb-2.5">
-                          ${currentQuestion.prompt}
-                        </p>
 
                         <div style=${{ backgroundColor: THEME.lane }} className="p-3.5 sm:p-4 rounded-2xl text-center mb-3.5 sm:mb-4">
                           ${currentQuestion.type === 'listening'
@@ -2401,8 +2692,12 @@
                                       type="button"
                                       onClick=${() => {
                                         const it = currentQuestion.item;
+                                        if (currentQuestion.type === 'missing' && selectedAnswer === null) {
+                                          speakGermanWithBlank(currentQuestion.target);
+                                          return;
+                                        }
                                         const textToSpeak =
-                                          currentQuestion.type === 'sentence'
+                                          currentQuestion.type === 'sentence' || currentQuestion.type === 'missing'
                                             ? it.german
                                             : currentQuestion.type === 'article' && selectedAnswer === null
                                             ? it.german
@@ -2411,7 +2706,11 @@
                                       }}
                                       style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                       className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
-                                      title="استماع للنطق بالألمانية"
+                                      title=${
+                                        currentQuestion.type === 'missing' && selectedAnswer === null
+                                          ? 'استماع للجملة مع سكتة مكان الكلمة المفقودة'
+                                          : 'استماع للنطق بالألمانية'
+                                      }
                                     >
                                       <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
                                     </button>
@@ -2743,7 +3042,11 @@
                                     lastMistakeEvent.type === 'mastered'
                                       ? { backgroundColor: '#166534', color: '#FFFFFF' }
                                       : lastMistakeEvent.type === 'progress'
-                                      ? { backgroundColor: '#FFFFFF', color: '#166534' }
+                                      ? isDark
+                                        ? { backgroundColor: 'rgba(134, 239, 172, 0.16)', color: '#86EFAC' }
+                                        : { backgroundColor: '#FFFFFF', color: '#166534' }
+                                      : isDark
+                                      ? { backgroundColor: 'rgba(252, 165, 165, 0.16)', color: '#FCA5A5' }
                                       : { backgroundColor: 'rgba(153, 27, 27, 0.14)', color: '#991B1B' }
                                   }
                                   className="px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"
@@ -2752,6 +3055,8 @@
                                     ? '🎉 تم إتقان الكلمة وتخرجت من بنك الأخطاء!'
                                     : lastMistakeEvent.type === 'progress'
                                     ? `✓ تقدم الإتقان: ${lastMistakeEvent.correctStreak}/${window.MistakeBank.MASTERY_STREAK_REQUIRED}`
+                                    : lastMistakeEvent.type === 'added_double'
+                                    ? `📌 خطأ مزدوج — أُضيفتا لبنك الأخطاء (+ ${lastMistakeEvent.extraGerman})`
                                     : `📌 أُضيفت لبنك الأخطاء (${lastMistakeEvent.wrongCount})`}
                                 </span>
                               `}
@@ -2784,6 +3089,124 @@
                                   </span>
                                 </div>
                               `}
+
+                              <!-- Cross-Learning Insight: explain the proposed/wrong option's real German/Arabic pair too -->
+                              ${(() => {
+                                const extras = [];
+                                const seenKeys = new Set();
+                                const pushExtra = (prefix, targetItem, mode) => {
+                                  if (!targetItem) return;
+                                  const k = `${mode}:${targetItem.german}:${targetItem.arabic}`;
+                                  if (seenKeys.has(k)) return;
+                                  seenKeys.add(k);
+                                  extras.push({ prefix, item: targetItem, mode });
+                                };
+
+                                if (currentQuestion.type === 'truefalse') {
+                                  if (currentQuestion.proposedItem) {
+                                    pushExtra(
+                                      `أما المعنى المقترح «${currentQuestion.proposedItem.arabic}» فيقابله بالألمانية:`,
+                                      currentQuestion.proposedItem,
+                                      'ar-to-de'
+                                    );
+                                  }
+                                  if (
+                                    tfFollowUpAnswer &&
+                                    tfFollowUpAnswer !== currentQuestion.trueMeaning &&
+                                    currentQuestion.optionItemsByArabic &&
+                                    currentQuestion.optionItemsByArabic[tfFollowUpAnswer]
+                                  ) {
+                                    const chosenItem = currentQuestion.optionItemsByArabic[tfFollowUpAnswer];
+                                    pushExtra(
+                                      `والمعنى الذي اخترته «${chosenItem.arabic}» يقابله بالألمانية:`,
+                                      chosenItem,
+                                      'ar-to-de'
+                                    );
+                                  }
+                                } else if (
+                                  (currentQuestion.type === 'meaning' || currentQuestion.type === 'listening') &&
+                                  !isQuestionCorrect &&
+                                  currentQuestion.optionItemsByArabic &&
+                                  currentQuestion.optionItemsByArabic[selectedAnswer]
+                                ) {
+                                  const chosenItem = currentQuestion.optionItemsByArabic[selectedAnswer];
+                                  pushExtra(
+                                    `أما المعنى الذي اخترته «${chosenItem.arabic}» فيقابله بالألمانية:`,
+                                    chosenItem,
+                                    'ar-to-de'
+                                  );
+                                } else if (currentQuestion.type === 'missing' && !isQuestionCorrect && selectedAnswer) {
+                                  const cleanSel = String(selectedAnswer).trim().toLowerCase();
+                                  const matchedItem = items.find(
+                                    (x) => x.german && x.german.trim().toLowerCase() === cleanSel && x.arabic && x.arabic !== '—'
+                                  );
+                                  if (matchedItem) {
+                                    pushExtra(
+                                      `للفائدة — الكلمة التي اخترتها «${
+                                        matchedItem.articleKey ? `${matchedItem.articleKey} ` : ''
+                                      }${matchedItem.german}» تعني بالعربية:`,
+                                      matchedItem,
+                                      'de-to-ar'
+                                    );
+                                  }
+                                }
+
+                                if (extras.length === 0) return null;
+
+                                return html`
+                                  <div className="space-y-1.5">
+                                    ${extras.map(
+                                      (ex, idx) => html`
+                                        <div
+                                          key=${idx}
+                                          style=${{
+                                            backgroundColor: isDark ? 'rgba(56, 189, 248, 0.12)' : '#EFF6FF',
+                                            borderColor: isDark ? 'rgba(125, 211, 252, 0.28)' : '#BFDBFE',
+                                          }}
+                                          className="flex items-center justify-between gap-2 flex-wrap px-3.5 py-2 rounded-xl border text-xs sm:text-sm"
+                                        >
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <${Info}
+                                              className="w-4 h-4 shrink-0"
+                                              style=${{ color: isDark ? '#7DD3FC' : '#1D4ED8' }}
+                                            />
+                                            <span className="text-slate-700">${ex.prefix}</span>
+                                            ${ex.mode === 'ar-to-de'
+                                              ? html`
+                                                  <strong dir="ltr" className="text-slate-900 font-bold">
+                                                    ${ex.item.articleKey ? `${ex.item.articleKey} ` : ''}${ex.item.german}
+                                                  </strong>
+                                                  ${ex.item.ipa &&
+                                                  html`
+                                                    <span className="text-xs text-slate-500">
+                                                      (${renderPhoneticText(ex.item.ipa)})
+                                                    </span>
+                                                  `}
+                                                `
+                                              : html`
+                                                  <strong className="text-teal-800 font-bold">
+                                                    ${ex.item.arabic}
+                                                  </strong>
+                                                `}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick=${() =>
+                                              speakGerman(`${ex.item.articleKey ? `${ex.item.articleKey} ` : ''}${ex.item.german}`)
+                                            }
+                                            style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-black/[0.1] text-[11px] font-bold shrink-0"
+                                            title="استمع للنطق بالألمانية"
+                                          >
+                                            <${Volume2} className="w-3.5 h-3.5" />
+                                            <span>استمع</span>
+                                          </button>
+                                        </div>
+                                      `
+                                    )}
+                                  </div>
+                                `;
+                              })()}
 
                               <div className="flex items-center justify-between gap-2.5 flex-wrap bg-teal-50/90 border border-teal-200/80 px-3.5 py-2.5 rounded-xl">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -2847,7 +3270,20 @@
                               })()}
                             </div>
 
-                            <div className="flex justify-end pt-1">
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              ${currentQuestionIndex > 0
+                                ? html`
+                                    <button
+                                      type="button"
+                                      onClick=${handlePrevQuestion}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm font-bold shadow-xs"
+                                    >
+                                      <${ChevronRight} className="w-4 h-4" />
+                                      <span>السؤال السابق</span>
+                                    </button>
+                                  `
+                                : html`<span />`}
                               <button
                                 type="button"
                                 onClick=${handleNextQuestion}
@@ -2857,6 +3293,8 @@
                                 <span>
                                   ${quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
                                     ? 'عرض النتيجة النهائية'
+                                    : currentQuestionIndex < highestQuestionIndex
+                                    ? 'متابعة التالي'
                                     : 'السؤال التالي'}
                                 </span>
                                 <${ChevronLeft} className="w-4 h-4" />
@@ -5130,7 +5568,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.16'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.17'})</span>
                   </button>
 
                   <button

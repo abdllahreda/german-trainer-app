@@ -69,6 +69,12 @@ button:active:not(:disabled) {
     filter: brightness(0.95);
   }
 
+  [data-canvas-id='header-title-group']:hover {
+    box-shadow: none !important;
+    filter: none !important;
+    opacity: 0.85;
+  }
+
   select:hover:not(:disabled) {
     border-color: var(--primary) !important;
     box-shadow: 0 2px 8px rgba(61, 140, 128, 0.12);

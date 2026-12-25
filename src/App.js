@@ -39,6 +39,7 @@
     LayoutGrid,
     List,
     Info,
+    Home,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -189,6 +190,36 @@
     } catch (e) {
       // Ignore speech synthesis errors in restricted environments
     }
+  }
+
+  function getGermanTimeGreeting() {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 12) {
+      return {
+        german: 'Guten Morgen!',
+        arabic: 'صباح الخير',
+        ipa: 'گُوتِن مُوغْگِن [ˈɡuːtn̩ ˈmɔʁɡn̩]',
+      };
+    }
+    if (h >= 12 && h < 18) {
+      return {
+        german: 'Guten Tag!',
+        arabic: 'نهارك سعيد',
+        ipa: 'گُوتِن تَاگ [ˈɡuːtn̩ taːk]',
+      };
+    }
+    if (h >= 18 && h < 23) {
+      return {
+        german: 'Guten Abend!',
+        arabic: 'مساء الخير',
+        ipa: 'گُوتِن آبِنْت [ˈɡuːtn̩ ˈaːbn̩t]',
+      };
+    }
+    return {
+      german: 'Gute Nacht!',
+      arabic: 'ليلة سعيدة',
+      ipa: 'گُوتِه نَاخْت [ˈɡuːtə naxt]',
+    };
   }
 
   function shuffleArray(arr) {
@@ -404,6 +435,243 @@
     });
   }
 
+  function formatMultiFilterLabel(arr, allText) {
+    if (!Array.isArray(arr) || arr.length === 0) return allText;
+    if (arr.length === 1) return arr[0];
+    if (arr.length === 2) return `${arr[0]}، ${arr[1]}`;
+    return `${arr[0]}، ${arr[1]} (+${arr.length - 2})`;
+  }
+
+  // Reusable Multi-Select Dropdown (position: fixed so it NEVER clips inside sticky/scrollable mobile bars)
+  function MultiSelectDropdown({
+    allLabel,
+    selected,
+    options,
+    onChange,
+    theme,
+    isDark,
+    maxWidthClass = 'max-w-[175px] sm:max-w-[215px]',
+  }) {
+    const [open, setOpen] = useState(false);
+    const [filterText, setFilterText] = useState('');
+    const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 260, maxHeight: 300 });
+    const triggerRef = useRef(null);
+    const menuRef = useRef(null);
+
+    const selectedArr = Array.isArray(selected) ? selected : [];
+    const selectedSet = useMemo(() => new Set(selectedArr), [selectedArr]);
+
+    const computePos = () => {
+      const el = triggerRef.current;
+      if (!el || typeof window === 'undefined') return;
+      const rect = el.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth;
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      const width = Math.min(280, Math.max(220, vw - 20));
+      let left = rect.right - width;
+      if (left < 10) left = 10;
+      if (left + width > vw - 10) left = Math.max(10, vw - width - 10);
+      const spaceBelow = vh - rect.bottom - 14;
+      const spaceAbove = rect.top - 14;
+      const openUp = spaceBelow < 210 && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(180, Math.min(320, openUp ? spaceAbove : spaceBelow));
+      const top = openUp ? Math.max(10, rect.top - maxHeight - 6) : rect.bottom + 6;
+      setMenuPos({ top, left, width, maxHeight });
+    };
+
+    useEffect(() => {
+      if (!open) return;
+      computePos();
+      const onDocClick = (e) => {
+        if (
+          triggerRef.current &&
+          triggerRef.current.contains(e.target)
+        ) {
+          return;
+        }
+        if (menuRef.current && menuRef.current.contains(e.target)) {
+          return;
+        }
+        setOpen(false);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') setOpen(false);
+      };
+      const onWinChange = () => computePos();
+      document.addEventListener('mousedown', onDocClick);
+      document.addEventListener('keydown', onKey);
+      window.addEventListener('resize', onWinChange);
+      window.addEventListener('scroll', onWinChange, true);
+      return () => {
+        document.removeEventListener('mousedown', onDocClick);
+        document.removeEventListener('keydown', onKey);
+        window.removeEventListener('resize', onWinChange);
+        window.removeEventListener('scroll', onWinChange, true);
+      };
+    }, [open]);
+
+    const toggleVal = (val) => {
+      if (selectedSet.has(val)) {
+        onChange(selectedArr.filter((v) => v !== val));
+      } else {
+        onChange([...selectedArr, val]);
+      }
+    };
+
+    const filteredOpts = useMemo(() => {
+      const q = filterText.trim().toLowerCase();
+      if (!q) return options;
+      return options.filter((o) => String(o.label || '').toLowerCase().includes(q));
+    }, [options, filterText]);
+
+    const triggerLabel = useMemo(() => {
+      if (selectedArr.length === 0) return allLabel;
+      const firstOpt = options.find((o) => o.value === selectedArr[0]);
+      const firstText = firstOpt ? firstOpt.label : selectedArr[0];
+      if (selectedArr.length === 1) return firstText;
+      return `${firstText} +${selectedArr.length - 1}`;
+    }, [selectedArr, options, allLabel]);
+
+    const isActive = selectedArr.length > 0;
+
+    return html`
+      <div className="relative inline-block shrink-0">
+        <button
+          ref=${triggerRef}
+          type="button"
+          onClick=${() => {
+            if (!open) setFilterText('');
+            setOpen((prev) => !prev);
+          }}
+          style=${
+            isActive
+              ? {
+                  backgroundColor: theme.lane,
+                  borderColor: theme.primary,
+                  color: theme.primary,
+                }
+              : {
+                  backgroundColor: theme.card,
+                  borderColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.14)',
+                  color: theme.fg,
+                }
+          }
+          className=${`inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap ${maxWidthClass}`}
+          title=${isActive ? `المحدد (${selectedArr.length}): ${selectedArr.join('، ')}` : allLabel}
+        >
+          <span className="truncate">${triggerLabel}</span>
+          ${isActive &&
+          html`
+            <span
+              style=${{ backgroundColor: theme.primary, color: '#FFFFFF' }}
+              className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold leading-none shrink-0"
+            >
+              ${selectedArr.length}
+            </span>
+          `}
+          <span className="text-[10px] opacity-70 shrink-0">${open ? '▲' : '▼'}</span>
+        </button>
+
+        ${open &&
+        window.ReactDOM &&
+        window.ReactDOM.createPortal(
+          html`
+            <div
+              ref=${menuRef}
+              dir="rtl"
+              style=${{
+                position: 'fixed',
+                top: `${menuPos.top}px`,
+                left: `${menuPos.left}px`,
+                width: `${menuPos.width}px`,
+                maxHeight: `${menuPos.maxHeight}px`,
+                backgroundColor: theme.card,
+                borderColor: isDark ? 'rgba(70, 163, 149, 0.45)' : 'rgba(61, 140, 128, 0.35)',
+                zIndex: 70,
+              }}
+              className="rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+            >
+              <!-- Top quick bar -->
+              <div
+                style=${{ backgroundColor: theme.lane }}
+                className="px-3 py-2 flex items-center justify-between gap-2 border-b border-black/[0.08] shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick=${() => onChange([])}
+                  style=${{ color: theme.primary }}
+                  className="text-xs font-bold hover:underline whitespace-nowrap"
+                >
+                  ${selectedArr.length === 0 ? '✓ الكل محدد' : 'اختيار الكل (مسح)'}
+                </button>
+                <button
+                  type="button"
+                  onClick=${() => setOpen(false)}
+                  style=${{ backgroundColor: theme.primary, color: '#FFFFFF' }}
+                  className="px-2.5 py-0.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
+                >
+                  تم
+                </button>
+              </div>
+
+              <!-- Instant search when list has > 8 options -->
+              ${options.length > 8 &&
+              html`
+                <div className="p-2 border-b border-black/[0.07] shrink-0">
+                  <input
+                    type="text"
+                    value=${filterText}
+                    onChange=${(e) => setFilterText(e.target.value)}
+                    placeholder="ابحث داخل القائمة..."
+                    className="w-full px-2.5 py-1 rounded-lg border border-black/[0.12] text-xs focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+              `}
+
+              <!-- Scrollable multi-select checkbox list -->
+              <div className="overflow-y-auto p-1.5 space-y-0.5 flex-1">
+                ${filteredOpts.length === 0
+                  ? html`<div className="text-xs text-slate-400 text-center py-4">لا توجد نتائج</div>`
+                  : filteredOpts.map((opt) => {
+                      const checked = selectedSet.has(opt.value);
+                      return html`
+                        <label
+                          key=${opt.value}
+                          style=${
+                            checked
+                              ? { backgroundColor: theme.lane, color: theme.primary }
+                              : { color: theme.fg }
+                          }
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold cursor-pointer hover:bg-black/[0.04] transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <input
+                              type="checkbox"
+                              checked=${checked}
+                              onChange=${() => toggleVal(opt.value)}
+                              style=${{ accentColor: theme.primary }}
+                              className="w-3.5 h-3.5 rounded shrink-0"
+                            />
+                            <span className="truncate">${opt.label}</span>
+                          </div>
+                          ${typeof opt.count === 'number' &&
+                          html`
+                            <span className="text-[11px] font-mono opacity-65 shrink-0">
+                              (${opt.count})
+                            </span>
+                          `}
+                        </label>
+                      `;
+                    })}
+              </div>
+            </div>
+          `,
+          document.body
+        )}
+      </div>
+    `;
+  }
+
   function App({
     data,
     updateItem,
@@ -431,15 +699,15 @@
     const THEME = isDark ? DARK_THEME : LIGHT_THEME;
     const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
 
-    const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'mistakes' | 'summary' | 'phonetics' | 'notes'
+    const [activeTab, setActiveTab] = useState('home'); // 'home' | 'progress' | 'quiz' | 'mistakes' | 'summary' | 'phonetics' | 'notes'
     const [phoneticsSearch, setPhoneticsSearch] = useState('');
     const [phoneticsSection, setPhoneticsSection] = useState('الكل');
     const [notesLesson, setNotesLesson] = useState('الكل');
     const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25' | 'mistakes'
 
-    const [quizQuestionType, setQuizQuestionType] = useState('الكل');
-    const [quizLessonFilter, setQuizLessonFilter] = useState('الكل');
-    const [quizCategoryFilter, setQuizCategoryFilter] = useState('الكل');
+    const [quizQuestionType, setQuizQuestionType] = useState([]); // [] = all types
+    const [quizLessonFilter, setQuizLessonFilter] = useState([]); // [] = all lessons
+    const [quizCategoryFilter, setQuizCategoryFilter] = useState([]); // [] = all categories
     const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
     const [selectedAnswer, setSelectedAnswer] = useState(null);
     const [tfFollowUpActive, setTfFollowUpActive] = useState(false);
@@ -472,9 +740,10 @@
 
     // Summary & Explorer state
     const [searchQuery, setSearchQuery] = useState('');
-    const [selectedCategory, setSelectedCategory] = useState('الكل');
-    const [selectedLesson, setSelectedLesson] = useState('الكل');
-    const [selectedArticleFilter, setSelectedArticleFilter] = useState('الكل');
+    // Summary & Explorer state (multi-select arrays: [] = all)
+    const [selectedCategory, setSelectedCategory] = useState([]);
+    const [selectedLesson, setSelectedLesson] = useState([]);
+    const [selectedArticleFilter, setSelectedArticleFilter] = useState([]);
     const [flashcardMode, setFlashcardMode] = useState(false);
     const [revealedCards, setRevealedCards] = useState({});
     const [showAllCardDetails, setShowAllCardDetails] = useState(false);
@@ -876,16 +1145,17 @@
           if (!sessionKeySet || sessionKeySet.size === 0) return false;
           if (!sessionKeySet.has(window.MistakeBank.getItemKey(it))) return false;
         }
-        if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) return false;
-        if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) return false;
+        if (quizLessonFilter.length > 0 && !quizLessonFilter.includes(it.lesson)) return false;
+        if (quizCategoryFilter.length > 0 && !quizCategoryFilter.includes(it.category)) return false;
         return true;
       });
       if (pool.length === 0) return [];
 
+      const wantsType = (t) => quizQuestionType.length === 0 || quizQuestionType.includes(t);
       const candidates = [];
 
       // 1. Meaning questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'meaning') {
+      if (wantsType('meaning')) {
         const meaningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of meaningPool) {
           const validOthers = deckItems.filter(
@@ -929,7 +1199,7 @@
       }
 
       // 2. Article questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'article') {
+      if (wantsType('article')) {
         const articlePool = pool.filter(
           (it) => it.articleKey === 'der' || it.articleKey === 'die' || it.articleKey === 'das'
         );
@@ -948,7 +1218,7 @@
       }
 
       // 3. Sentence building questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'sentence') {
+      if (wantsType('sentence')) {
         const sentencePool = pool.filter(
           (it) =>
             it.isSentence &&
@@ -976,7 +1246,7 @@
       }
 
       // 4. True / False questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'truefalse') {
+      if (wantsType('truefalse')) {
         const tfPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of tfPool) {
           const makeTrue = Math.random() < 0.5;
@@ -1041,7 +1311,7 @@
       }
 
       // 5. Missing Word questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'missing') {
+      if (wantsType('missing')) {
         const missingPool = pool.filter(
           (it) => it.isSentence && it.german.split(/\s+/).length >= 3 && !it.german.includes('...')
         );
@@ -1104,7 +1374,7 @@
       }
 
       // 6. Listening & Comprehension questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'listening') {
+      if (wantsType('listening')) {
         const listeningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of listeningPool) {
           const validOthers = deckItems.filter(
@@ -1147,7 +1417,7 @@
       }
 
       // 7. Writing & Dictation (Schreiben) questions
-      if (quizQuestionType === 'الكل' || quizQuestionType === 'writing') {
+      if (wantsType('writing')) {
         const writingPool = pool.filter((it) => {
           if (!it.german || !it.arabic || it.arabic === '—' || it.german.includes('...')) return false;
           const wordCount = it.german.trim().split(/\s+/).length;
@@ -1303,9 +1573,9 @@
           : activeMistakes.map((m) => m.key);
       setMistakesSessionKeys(keys);
       setQuizFormat('mistakes');
-      setQuizLessonFilter('الكل');
-      setQuizCategoryFilter('الكل');
-      setQuizQuestionType('الكل');
+      setQuizLessonFilter([]);
+      setQuizCategoryFilter([]);
+      setQuizQuestionType([]);
       setSelectedAnswer(null);
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
@@ -1525,7 +1795,7 @@
           {
             id: Date.now(),
             time: nowStr,
-            lesson: quizLessonFilter,
+            lesson: formatMultiFilterLabel(quizLessonFilter, 'الكل'),
             correct: quizStats.correct,
             total: totalQ,
             percentage: pct,
@@ -1566,14 +1836,11 @@
     const filteredItems = useMemo(() => {
       const q = searchQuery.trim().toLowerCase();
       return items.filter((it) => {
-        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) return false;
-        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) return false;
-        if (selectedArticleFilter !== 'الكل') {
-          if (selectedArticleFilter === 'other') {
-            if (it.articleKey !== null) return false;
-          } else if (it.articleKey !== selectedArticleFilter) {
-            return false;
-          }
+        if (selectedCategory.length > 0 && !selectedCategory.includes(it.category)) return false;
+        if (selectedLesson.length > 0 && !selectedLesson.includes(it.lesson)) return false;
+        if (selectedArticleFilter.length > 0) {
+          const key = it.articleKey || 'other';
+          if (!selectedArticleFilter.includes(key)) return false;
         }
         if (q) {
           const hay =
@@ -1592,7 +1859,7 @@
     const openAddDrawer = () => {
       setEditingItem(null);
       setFormState({
-        category: selectedCategory !== 'الكل' ? selectedCategory : 'مفردات عامة',
+        category: selectedCategory.length === 1 ? selectedCategory[0] : 'مفردات عامة',
         german: '',
         article: 'der (مذكر)',
         ipa: '',
@@ -1738,16 +2005,16 @@
           `${it.german} ${it.arabic} ${it.english} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
         return hay.includes(q);
       };
-      const matchesArticle = (it, artFilter) => {
-        if (artFilter === 'الكل') return true;
-        if (artFilter === 'other') return it.articleKey === null;
-        return it.articleKey === artFilter;
+      const matchesArticle = (it, artFilters) => {
+        if (!Array.isArray(artFilters) || artFilters.length === 0) return true;
+        const key = it.articleKey || 'other';
+        return artFilters.includes(key);
       };
 
       const lessonCounts = new Map();
       for (const it of items) {
         if (!matchesSearch(it)) continue;
-        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) continue;
+        if (selectedCategory.length > 0 && !selectedCategory.includes(it.category)) continue;
         if (!matchesArticle(it, selectedArticleFilter)) continue;
         lessonCounts.set(it.lesson, (lessonCounts.get(it.lesson) || 0) + 1);
       }
@@ -1758,7 +2025,7 @@
       const catMap = new Map();
       for (const it of items) {
         if (!matchesSearch(it)) continue;
-        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) continue;
+        if (selectedLesson.length > 0 && !selectedLesson.includes(it.lesson)) continue;
         if (!matchesArticle(it, selectedArticleFilter)) continue;
         if (!catMap.has(it.category)) {
           catMap.set(it.category, { name: it.category, total: 0 });
@@ -1770,8 +2037,8 @@
       const artCounts = { der: 0, die: 0, das: 0, other: 0 };
       for (const it of items) {
         if (!matchesSearch(it)) continue;
-        if (selectedLesson !== 'الكل' && it.lesson !== selectedLesson) continue;
-        if (selectedCategory !== 'الكل' && it.category !== selectedCategory) continue;
+        if (selectedLesson.length > 0 && !selectedLesson.includes(it.lesson)) continue;
+        if (selectedCategory.length > 0 && !selectedCategory.includes(it.category)) continue;
         if (it.articleKey === 'der') artCounts.der += 1;
         else if (it.articleKey === 'die') artCounts.die += 1;
         else if (it.articleKey === 'das') artCounts.das += 1;
@@ -1793,30 +2060,29 @@
     }, [items, lessons, searchQuery, selectedLesson, selectedCategory, selectedArticleFilter]);
 
     useEffect(() => {
-      if (selectedLesson !== 'الكل' && !availableLessons.some((l) => l.name === selectedLesson)) {
-        setSelectedLesson('الكل');
-      }
+      if (selectedLesson.length === 0) return;
+      const avail = new Set(availableLessons.map((l) => l.name));
+      const pruned = selectedLesson.filter((x) => avail.has(x));
+      if (pruned.length !== selectedLesson.length) setSelectedLesson(pruned);
     }, [availableLessons, selectedLesson]);
 
     useEffect(() => {
-      if (selectedCategory !== 'الكل' && !availableCategories.some((c) => c.name === selectedCategory)) {
-        setSelectedCategory('الكل');
-      }
+      if (selectedCategory.length === 0) return;
+      const avail = new Set(availableCategories.map((c) => c.name));
+      const pruned = selectedCategory.filter((x) => avail.has(x));
+      if (pruned.length !== selectedCategory.length) setSelectedCategory(pruned);
     }, [availableCategories, selectedCategory]);
 
     useEffect(() => {
-      if (
-        selectedArticleFilter !== 'الكل' &&
-        !availableArticles.some((a) => a.id === selectedArticleFilter)
-      ) {
-        setSelectedArticleFilter('الكل');
-      }
+      if (selectedArticleFilter.length === 0) return;
+      const avail = new Set(availableArticles.map((a) => a.id));
+      const pruned = selectedArticleFilter.filter((x) => avail.has(x));
+      if (pruned.length !== selectedArticleFilter.length) setSelectedArticleFilter(pruned);
     }, [availableArticles, selectedArticleFilter]);
 
-    // Interdependent 3-way filters for Quiz section
+    // Interdependent 3-way multi-select filters for Quiz section
     const { availableQuizLessons, availableQuizCategories, availableQuizTypes } = useMemo(() => {
-      const supportsType = (it, qType) => {
-        if (qType === 'الكل') return true;
+      const supportsSingleType = (it, qType) => {
         if (qType === 'meaning') return Boolean(it.german && it.arabic && it.arabic !== '—');
         if (qType === 'article')
           return it.articleKey === 'der' || it.articleKey === 'die' || it.articleKey === 'das';
@@ -1837,11 +2103,15 @@
         }
         return true;
       };
+      const supportsAnyType = (it, typesArr) => {
+        if (!Array.isArray(typesArr) || typesArr.length === 0) return true;
+        return typesArr.some((t) => supportsSingleType(it, t));
+      };
 
       const lessonCounts = new Map();
       for (const it of items) {
-        if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) continue;
-        if (!supportsType(it, quizQuestionType)) continue;
+        if (quizCategoryFilter.length > 0 && !quizCategoryFilter.includes(it.category)) continue;
+        if (!supportsAnyType(it, quizQuestionType)) continue;
         lessonCounts.set(it.lesson, (lessonCounts.get(it.lesson) || 0) + 1);
       }
       const nextLessons = lessons
@@ -1850,8 +2120,8 @@
 
       const catCounts = new Map();
       for (const it of items) {
-        if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) continue;
-        if (!supportsType(it, quizQuestionType)) continue;
+        if (quizLessonFilter.length > 0 && !quizLessonFilter.includes(it.lesson)) continue;
+        if (!supportsAnyType(it, quizQuestionType)) continue;
         catCounts.set(it.category, (catCounts.get(it.category) || 0) + 1);
       }
       const nextCategories = Array.from(catCounts.entries())
@@ -1871,9 +2141,9 @@
         .map((t) => {
           let count = 0;
           for (const it of items) {
-            if (quizLessonFilter !== 'الكل' && it.lesson !== quizLessonFilter) continue;
-            if (quizCategoryFilter !== 'الكل' && it.category !== quizCategoryFilter) continue;
-            if (supportsType(it, t.id)) count += 1;
+            if (quizLessonFilter.length > 0 && !quizLessonFilter.includes(it.lesson)) continue;
+            if (quizCategoryFilter.length > 0 && !quizCategoryFilter.includes(it.category)) continue;
+            if (supportsSingleType(it, t.id)) count += 1;
           }
           return { ...t, total: count };
         })
@@ -1887,40 +2157,40 @@
     }, [items, lessons, quizLessonFilter, quizCategoryFilter, quizQuestionType]);
 
     useEffect(() => {
-      if (quizLessonFilter !== 'الكل' && !availableQuizLessons.some((l) => l.name === quizLessonFilter)) {
-        setQuizLessonFilter('الكل');
-      }
+      if (quizLessonFilter.length === 0) return;
+      const avail = new Set(availableQuizLessons.map((l) => l.name));
+      const pruned = quizLessonFilter.filter((x) => avail.has(x));
+      if (pruned.length !== quizLessonFilter.length) setQuizLessonFilter(pruned);
     }, [availableQuizLessons, quizLessonFilter]);
 
     useEffect(() => {
-      if (
-        quizCategoryFilter !== 'الكل' &&
-        !availableQuizCategories.some((c) => c.name === quizCategoryFilter)
-      ) {
-        setQuizCategoryFilter('الكل');
-      }
+      if (quizCategoryFilter.length === 0) return;
+      const avail = new Set(availableQuizCategories.map((c) => c.name));
+      const pruned = quizCategoryFilter.filter((x) => avail.has(x));
+      if (pruned.length !== quizCategoryFilter.length) setQuizCategoryFilter(pruned);
     }, [availableQuizCategories, quizCategoryFilter]);
 
     useEffect(() => {
-      if (quizQuestionType !== 'الكل' && !availableQuizTypes.some((t) => t.id === quizQuestionType)) {
-        setQuizQuestionType('الكل');
-      }
+      if (quizQuestionType.length === 0) return;
+      const avail = new Set(availableQuizTypes.map((t) => t.id));
+      const pruned = quizQuestionType.filter((x) => avail.has(x));
+      if (pruned.length !== quizQuestionType.length) setQuizQuestionType(pruned);
     }, [availableQuizTypes, quizQuestionType]);
 
     // Reading context label for Layer 1 pinned bar
     const summaryContextLabel = [
-      selectedLesson !== 'الكل' ? selectedLesson : 'كل الدروس',
-      selectedCategory !== 'الكل' ? selectedCategory : null,
-      selectedArticleFilter !== 'الكل' ? selectedArticleFilter : null,
+      formatMultiFilterLabel(selectedLesson, 'كل الدروس'),
+      selectedCategory.length > 0 ? formatMultiFilterLabel(selectedCategory, '') : null,
+      selectedArticleFilter.length > 0 ? formatMultiFilterLabel(selectedArticleFilter, '') : null,
       searchQuery.trim() ? `بحث: "${searchQuery.trim()}"` : null,
     ]
       .filter(Boolean)
       .join(' • ');
 
     const hasSummaryFilters =
-      selectedLesson !== 'الكل' ||
-      selectedCategory !== 'الكل' ||
-      selectedArticleFilter !== 'الكل' ||
+      selectedLesson.length > 0 ||
+      selectedCategory.length > 0 ||
+      selectedArticleFilter.length > 0 ||
       searchQuery.trim() !== '';
 
     // Progress Analytics & Lesson Mastery calculations
@@ -2036,9 +2306,9 @@
 
     const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل' }) => {
       setQuizFormat('all');
-      setQuizLessonFilter(lesson);
-      setQuizCategoryFilter(category);
-      setQuizQuestionType('الكل');
+      setQuizLessonFilter(lesson && lesson !== 'الكل' ? [lesson] : []);
+      setQuizCategoryFilter(category && category !== 'الكل' ? [category] : []);
+      setQuizQuestionType([]);
       setSelectedAnswer(null);
       setTfFollowUpActive(false);
       setTfFollowUpAnswer(null);
@@ -2188,14 +2458,173 @@
       `;
     };
 
-    const tabs = [
-      { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
-      { id: 'mistakes', label: 'بنك الأخطاء', Icon: Target, badge: activeMistakes.length },
-      { id: 'summary', label: 'التلخيص والمراجعة', Icon: Layers },
-      { id: 'progress', label: 'التقدم والإحصائيات', Icon: BarChart3, streak: analytics.dailyStreak },
-      { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
-      { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
+    const activeSection =
+      activeTab === 'home' || activeTab === 'progress'
+        ? 'home'
+        : activeTab === 'quiz' || activeTab === 'mistakes'
+        ? 'practice'
+        : 'library';
+
+    const launchQuizFromHome = (mode = 'all') => {
+      clearPendingSpeech();
+      setQuizMetaPopover(null);
+      setOptionInfoPopover(null);
+      if (mode === 'mistakes') {
+        setMistakesSessionKeys(activeMistakes.map((x) => x.key));
+      }
+      setQuizFormat(mode);
+      setQuestionSnapshots({});
+      setHighestQuestionIndex(0);
+      applyQuestionSnapshot(null);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+      setActiveTab('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // 3 Clean Top-Level Pillars (Option A)
+    const primaryTabs = [
+      { id: 'home', targetTab: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', Icon: Home },
+      {
+        id: 'practice',
+        targetTab: 'quiz',
+        label: 'التدريب والاختبارات',
+        shortLabel: 'التدريب',
+        Icon: Brain,
+        badge: activeMistakes.length,
+      },
+      { id: 'library', targetTab: 'summary', label: 'المكتبة والمراجعة', shortLabel: 'المكتبة', Icon: BookOpen },
     ];
+
+    const renderSectionSubBar = (section) => {
+      if (section === 'practice') {
+        const subItems = [
+          { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
+          { id: 'mistakes', label: 'بنك الأخطاء', Icon: Target, badge: activeMistakes.length },
+        ];
+        return html`
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex bg-black/[0.05] p-1 rounded-xl">
+              ${subItems.map(
+                ({ id, label, Icon, badge }) => html`
+                  <button
+                    key=${id}
+                    type="button"
+                    onClick=${() => {
+                      setActiveTab(id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style=${
+                      activeTab === id
+                        ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                        : { color: THEME.fg }
+                    }
+                    className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+                  >
+                    <${Icon} className="w-3.5 h-3.5 shrink-0" />
+                    <span>${label}</span>
+                    ${badge > 0 &&
+                    html`
+                      <span
+                        style=${
+                          activeTab === id
+                            ? { backgroundColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }
+                            : { backgroundColor: THEME.accent, color: '#FFFFFF' }
+                        }
+                        className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                      >
+                        ${badge}
+                      </span>
+                    `}
+                  </button>
+                `
+              )}
+            </div>
+          </div>
+        `;
+      }
+
+      if (section === 'library') {
+        const subItems = [
+          { id: 'summary', label: 'المفردات والجمل', Icon: Layers, count: items.length },
+          { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
+          { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
+        ];
+        return html`
+          <div className="flex items-center justify-between gap-2">
+            <div className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full sm:w-fit">
+              ${subItems.map(
+                ({ id, label, Icon, count }) => html`
+                  <button
+                    key=${id}
+                    type="button"
+                    onClick=${() => {
+                      setActiveTab(id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style=${
+                      activeTab === id
+                        ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                        : { color: THEME.fg }
+                    }
+                    className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+                  >
+                    <${Icon} className="w-3.5 h-3.5 shrink-0" />
+                    <span>${label}</span>
+                    ${typeof count === 'number' &&
+                    html`
+                      <span
+                        style=${
+                          activeTab === id
+                            ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
+                            : { backgroundColor: THEME.lane, color: THEME.primary }
+                        }
+                        className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                      >
+                        ${count}
+                      </span>
+                    `}
+                  </button>
+                `
+              )}
+            </div>
+          </div>
+        `;
+      }
+
+      if (section === 'home' && activeTab === 'progress') {
+        return html`
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex bg-black/[0.05] p-1 rounded-xl">
+              <button
+                type="button"
+                onClick=${() => {
+                  setActiveTab('home');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                style=${{ color: THEME.fg }}
+                className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+              >
+                <${Home} className="w-3.5 h-3.5 shrink-0" />
+                <span>الرئيسية</span>
+              </button>
+              <button
+                type="button"
+                style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+              >
+                <${BarChart3} className="w-3.5 h-3.5 shrink-0" />
+                <span>التقدم والإحصائيات</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      return null;
+    };
 
     return html`
       <div
@@ -2230,10 +2659,19 @@
           <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-2 sm:py-2.5">
             <header
               data-canvas-id="header-bar"
-              className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-2"
+              className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2"
             >
               <div className="flex items-center justify-between gap-2 min-w-0">
-                <div data-canvas-id="header-title-group" className="flex flex-col gap-0 min-w-0 flex-1">
+                <button
+                  type="button"
+                  data-canvas-id="header-title-group"
+                  onClick=${() => {
+                    setActiveTab('home');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="flex flex-col gap-0 min-w-0 flex-1 text-right bg-transparent border-0 p-0 shadow-none"
+                  title="العودة للشاشة الرئيسية"
+                >
                   <div className="hidden sm:flex items-center gap-2">
                     <span
                       style=${{ color: THEME.primary }}
@@ -2256,10 +2694,10 @@
                       ${items.length}
                     </span>
                   </div>
-                </div>
+                </button>
 
-                <!-- Compact actions beside title on < 2xl screens -->
-                <div className="flex 2xl:hidden items-center gap-1.5 sm:gap-2 shrink-0">
+                <!-- Compact actions beside title on < lg screens -->
+                <div className="flex lg:hidden items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick=${onToggleTheme}
@@ -2304,54 +2742,42 @@
                 </div>
               </div>
 
-              <div className="flex items-center justify-between 2xl:justify-end gap-2.5 min-w-0">
-                <!-- Segmented View Switcher (Compact horizontally scrollable pill strip on mobile) -->
+              <div className="flex items-center justify-between lg:justify-end gap-2.5 min-w-0">
+                <!-- Clean 3-Pillar Top Switcher (Fits comfortably on Mobile & Laptop with zero clutter!) -->
                 <div
                   data-canvas-id="view-switcher"
-                  className="mobile-pill-strip bg-black/[0.05] p-1 rounded-xl w-full sm:w-fit"
+                  className="grid grid-cols-3 sm:inline-flex bg-black/[0.05] p-1 rounded-xl w-full sm:w-fit gap-0.5"
                 >
-                  ${tabs.map(
-                    ({ id, label, Icon, badge, streak }) => html`
+                  ${primaryTabs.map(
+                    ({ id, targetTab, label, shortLabel, Icon, badge }) => html`
                       <button
                         key=${id}
                         type="button"
                         onClick=${() => {
-                          setActiveTab(id);
+                          setActiveTab(targetTab);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         style=${
-                          activeTab === id
+                          activeSection === id
                             ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
                             : { color: THEME.fg }
                         }
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                        className="flex items-center justify-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                       >
                         <${Icon} className="w-4 h-4 shrink-0" />
-                        <span>${label}</span>
+                        <span className="sm:hidden">${shortLabel}</span>
+                        <span className="hidden sm:inline">${label}</span>
                         ${badge > 0 &&
                         html`
                           <span
                             style=${
-                              activeTab === id
+                              activeSection === id
                                 ? { backgroundColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }
                                 : { backgroundColor: THEME.accent, color: '#FFFFFF' }
                             }
-                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono shrink-0"
                           >
                             ${badge}
-                          </span>
-                        `}
-                        ${streak > 0 &&
-                        html`
-                          <span
-                            style=${
-                              activeTab === id
-                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
-                                : { backgroundColor: THEME.status.warning.bg, color: THEME.status.warning.fg }
-                            }
-                            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none font-mono"
-                          >
-                            🔥${streak}
                           </span>
                         `}
                       </button>
@@ -2359,8 +2785,8 @@
                   )}
                 </div>
 
-                <!-- Ultra-wide Desktop Actions (2xl+) -->
-                <div className="hidden 2xl:flex items-center gap-2 shrink-0">
+                <!-- Desktop Actions (lg+) -->
+                <div className="hidden lg:flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick=${onToggleTheme}
@@ -2409,10 +2835,311 @@
         </div>
 
         <div data-canvas-id="main-container" className="w-full max-w-[1440px] mx-auto px-3 sm:px-8 py-2.5 sm:py-4 sticky-safe-container">
+          <!-- SECTION 0: HOME HUB (Clean Landing Screen) -->
+          ${activeTab === 'home' &&
+          (() => {
+            const greeting = getGermanTimeGreeting();
+            return html`
+            <main data-canvas-id="home-section" className="max-w-5xl mx-auto space-y-4 sm:space-y-5 py-1 sm:py-3">
+              <!-- Welcome + Compact Daily Status Strip -->
+              <div className="app-card bg-white rounded-2xl border p-4 sm:p-5 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <div className="flex items-center flex-wrap gap-2">
+                      <span
+                        dir="ltr"
+                        style=${{ color: THEME.primary }}
+                        className="text-xl sm:text-2xl font-extrabold tracking-tight"
+                      >
+                        ${greeting.german}
+                      </span>
+                      <button
+                        type="button"
+                        onClick=${() => speakGerman(greeting.german)}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
+                        title="استمع للتحية بالألمانية"
+                      >
+                        <${Volume2} className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-xs sm:text-sm font-semibold text-slate-500">
+                        — ماذا تريد أن تذاكر اليوم؟
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                      اختر القسم الذي يناسب هدفك الآن — جميع بياناتك متزامنة مع جوجل شيت.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      setActiveTab('progress');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold self-start sm:self-auto whitespace-nowrap shrink-0"
+                  >
+                    <${BarChart3} className="w-4 h-4" />
+                    <span>التقدم والدروس الكامل</span>
+                    <${ChevronLeft} className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <!-- Compact 4-KPI Ribbon -->
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-500">سلسلة المذاكرة</div>
+                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: THEME.accent }}>
+                        ${analytics.dailyStreak} <span className="text-xs font-sans font-semibold text-slate-500">يوم</span>
+                      </div>
+                    </div>
+                    <${Flame} className="w-5 h-5 shrink-0" style=${{ color: THEME.accent }} />
+                  </div>
+
+                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-500">دقة الإجابات</div>
+                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: THEME.primary }}>
+                        ${analytics.overallAccuracy}%
+                      </div>
+                    </div>
+                    <${CheckCircle2} className="w-5 h-5 shrink-0" style=${{ color: THEME.primary }} />
+                  </div>
+
+                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-500">تغطية المنهج</div>
+                      <div className="text-base sm:text-lg font-bold font-mono text-slate-900">
+                        ${analytics.coveragePct}%
+                      </div>
+                    </div>
+                    <${BookOpen} className="w-5 h-5 shrink-0" style=${{ color: THEME.primary }} />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick=${() => {
+                      setActiveTab('mistakes');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style=${{ backgroundColor: THEME.lane }}
+                    className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-right"
+                    title="فتح بنك الأخطاء"
+                  >
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-500">أخطاء للمراجعة</div>
+                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: activeMistakes.length > 0 ? THEME.accent : THEME.primary }}>
+                        ${activeMistakes.length}
+                      </div>
+                    </div>
+                    <${Target} className="w-5 h-5 shrink-0" style=${{ color: activeMistakes.length > 0 ? THEME.accent : THEME.primary }} />
+                  </button>
+                </div>
+              </div>
+
+              <!-- 3 Main Pillar Hub Cards -->
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- Hub Card 1: Practice & Quizzes -->
+                <div className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center"
+                      >
+                        <${Brain} className="w-6 h-6" />
+                      </div>
+                      ${activeMistakes.length > 0 &&
+                      html`
+                        <span
+                          style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-bold"
+                        >
+                          ${activeMistakes.length} خطأ نشط
+                        </span>
+                      `}
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">التدريب والاختبارات</h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        7 أنواع أسئلة تفاعلية (معنى، أدوات، جمل، استماع، كتابة وإملاء) مع بنك الأخطاء الذكي.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick=${() => launchQuizFromHome('all')}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                    >
+                      <${Play} className="w-4 h-4" />
+                      <span>ابدأ اختبار شامل</span>
+                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick=${() => launchQuizFromHome('exam25')}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                      >
+                        امتحان 25 سؤال
+                      </button>
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setActiveTab('mistakes');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        style=${{ backgroundColor: THEME.lane, color: activeMistakes.length > 0 ? THEME.accent : THEME.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                      >
+                        بنك الأخطاء (${activeMistakes.length})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Hub Card 2: Study Library -->
+                <div className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center"
+                      >
+                        <${BookOpen} className="w-6 h-6" />
+                      </div>
+                      <span
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-bold font-mono"
+                      >
+                        ${items.length} مفردة
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">المكتبة والمراجعة</h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        تصفّح المفردات والجمل بوضع القائمة أو البطاقات، مع مرجع الحروف الصوتية والفوائد اللغوية.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setActiveTab('summary');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                    >
+                      <${Layers} className="w-4 h-4" />
+                      <span>المفردات والجمل</span>
+                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setActiveTab('phonetics');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                      >
+                        الحروف الصوتية
+                      </button>
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setActiveTab('notes');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                      >
+                        الفوائد اللغوية
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Hub Card 3: Progress & Lessons -->
+                <div className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center"
+                      >
+                        <${BarChart3} className="w-6 h-6" />
+                      </div>
+                      <span
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-bold"
+                      >
+                        ${lessons.length} درس
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">التقدم والدروس</h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        تابع نشاطك اليومي خلال آخر 7 أيام، وتغطية كل درس، والتصنيفات التي تحتاج تركيزك.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5 pt-0.5">
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span>المتدرَّب عليها: ${analytics.practicedUnique} / ${items.length}</span>
+                        <span className="font-mono font-bold" style=${{ color: THEME.primary }}>${analytics.coveragePct}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full overflow-hidden" style=${{ backgroundColor: THEME.lane }}>
+                        <div
+                          style=${{ width: `${analytics.coveragePct}%`, backgroundColor: THEME.primary }}
+                          className="h-full rounded-full transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setActiveTab('progress');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
+                    >
+                      <${Trophy} className="w-4 h-4" />
+                      <span>عرض التقدم والدروس</span>
+                    </button>
+                    ${activeMistakes.length > 0 &&
+                    html`
+                      <button
+                        type="button"
+                        onClick=${() => startMistakesQuiz()}
+                        style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
+                      >
+                        اختبر أخطائي مباشرة (${activeMistakes.length})
+                      </button>
+                    `}
+                  </div>
+                </div>
+              </div>
+            </main>
+          `;
+          })()}
+
           <!-- SECTION 1: INTERACTIVE QUIZ -->
           ${activeTab === 'quiz' &&
           html`
             <main data-canvas-id="quiz-section" className="space-y-2.5 sm:space-y-3.5">
+              ${renderSectionSubBar('practice')}
               <!-- Sticky Quiz Controls Row -->
               <div
                 className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}
@@ -2474,10 +3201,12 @@
                   </div>
 
                   <div className="flt-controls-row flex flex-wrap items-center gap-2">
-                    <select
-                      value=${quizLessonFilter}
-                      onChange=${(e) => {
-                        setQuizLessonFilter(e.target.value);
+                    <${MultiSelectDropdown}
+                      allLabel=${`كل الدروس (${availableQuizLessons.length})`}
+                      selected=${quizLessonFilter}
+                      options=${availableQuizLessons.map((l) => ({ value: l.name, label: l.name, count: l.total }))}
+                      onChange=${(next) => {
+                        setQuizLessonFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
                         applyQuestionSnapshot(null);
@@ -2485,18 +3214,16 @@
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
                       }}
-                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
-                    >
-                      <option value="الكل">كل الدروس (${availableQuizLessons.length})</option>
-                      ${availableQuizLessons.map(
-                        (l) => html`<option key=${l.name} value=${l.name}>${l.name} (${l.total})</option>`
-                      )}
-                    </select>
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
 
-                    <select
-                      value=${quizCategoryFilter}
-                      onChange=${(e) => {
-                        setQuizCategoryFilter(e.target.value);
+                    <${MultiSelectDropdown}
+                      allLabel=${`كل التصنيفات (${availableQuizCategories.length})`}
+                      selected=${quizCategoryFilter}
+                      options=${availableQuizCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
+                      onChange=${(next) => {
+                        setQuizCategoryFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
                         applyQuestionSnapshot(null);
@@ -2504,18 +3231,16 @@
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
                       }}
-                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[180px] sm:max-w-[200px]"
-                    >
-                      <option value="الكل">كل التصنيفات (${availableQuizCategories.length})</option>
-                      ${availableQuizCategories.map(
-                        (c) => html`<option key=${c.name} value=${c.name}>${c.name} (${c.total})</option>`
-                      )}
-                    </select>
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
 
-                    <select
-                      value=${quizQuestionType}
-                      onChange=${(e) => {
-                        setQuizQuestionType(e.target.value);
+                    <${MultiSelectDropdown}
+                      allLabel="كل أنواع الأسئلة"
+                      selected=${quizQuestionType}
+                      options=${availableQuizTypes.map((t) => ({ value: t.id, label: t.label, count: t.total }))}
+                      onChange=${(next) => {
+                        setQuizQuestionType(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
                         applyQuestionSnapshot(null);
@@ -2523,13 +3248,9 @@
                         setQuizStats({ correct: 0, total: 0, streak: 0 });
                         setExamFinished(false);
                       }}
-                      className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
-                    >
-                      <option value="الكل">كل أنواع الأسئلة</option>
-                      ${availableQuizTypes.map(
-                        (t) => html`<option key=${t.id} value=${t.id}>${t.label}</option>`
-                      )}
-                    </select>
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
                   </div>
                 </div>
               </div>
@@ -3603,7 +4324,8 @@
           <!-- SECTION 1B: MISTAKE BANK & SMART REVIEW -->
           ${activeTab === 'mistakes' &&
           html`
-            <main data-canvas-id="mistakes-section" className="space-y-4 sm:space-y-5">
+            <main data-canvas-id="mistakes-section" className="space-y-3.5 sm:space-y-4">
+              ${renderSectionSubBar('practice')}
               ${!cloudPin &&
               html`
                 <form
@@ -4001,6 +4723,7 @@
           ${activeTab === 'summary' &&
           html`
             <main data-canvas-id="summary-section" className="space-y-2.5 sm:space-y-3">
+              ${renderSectionSubBar('library')}
               <!-- Layer 2: Controlling Filter Bar -->
               <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
                 <div
@@ -4054,38 +4777,32 @@
                   </div>
 
                   <div className="flt-controls-row flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
-                    <select
-                      value=${selectedLesson}
-                      onChange=${(e) => setSelectedLesson(e.target.value)}
-                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
-                    >
-                      <option value="الكل">كل الدروس (${availableLessons.length})</option>
-                      ${availableLessons.map(
-                        (l) => html`<option key=${l.name} value=${l.name}>${l.name} (${l.total})</option>`
-                      )}
-                    </select>
+                    <${MultiSelectDropdown}
+                      allLabel=${`كل الدروس (${availableLessons.length})`}
+                      selected=${selectedLesson}
+                      options=${availableLessons.map((l) => ({ value: l.name, label: l.name, count: l.total }))}
+                      onChange=${setSelectedLesson}
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
 
-                    <select
-                      value=${selectedCategory}
-                      onChange=${(e) => setSelectedCategory(e.target.value)}
-                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium max-w-[165px] sm:max-w-[200px]"
-                    >
-                      <option value="الكل">كل التصنيفات (${availableCategories.length})</option>
-                      ${availableCategories.map(
-                        (c) => html`<option key=${c.name} value=${c.name}>${c.name} (${c.total})</option>`
-                      )}
-                    </select>
+                    <${MultiSelectDropdown}
+                      allLabel=${`كل التصنيفات (${availableCategories.length})`}
+                      selected=${selectedCategory}
+                      options=${availableCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
+                      onChange=${setSelectedCategory}
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
 
-                    <select
-                      value=${selectedArticleFilter}
-                      onChange=${(e) => setSelectedArticleFilter(e.target.value)}
-                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
-                    >
-                      <option value="الكل">كل الأدوات (${availableArticles.length})</option>
-                      ${availableArticles.map(
-                        (a) => html`<option key=${a.id} value=${a.id}>${a.label} (${a.total})</option>`
-                      )}
-                    </select>
+                    <${MultiSelectDropdown}
+                      allLabel=${`كل الأدوات (${availableArticles.length})`}
+                      selected=${selectedArticleFilter}
+                      options=${availableArticles.map((a) => ({ value: a.id, label: a.label, count: a.total }))}
+                      onChange=${setSelectedArticleFilter}
+                      theme=${THEME}
+                      isDark=${isDark}
+                    />
 
                     <!-- Mobile compact display toggles inside horizontal strip -->
                     <button
@@ -4259,9 +4976,9 @@
                       type="button"
                       onClick=${() => {
                         setSearchQuery('');
-                        setSelectedLesson('الكل');
-                        setSelectedCategory('الكل');
-                        setSelectedArticleFilter('الكل');
+                        setSelectedLesson([]);
+                        setSelectedCategory([]);
+                        setSelectedArticleFilter([]);
                       }}
                       className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
                     >
@@ -5018,7 +5735,8 @@
           <!-- SECTION 2B: PROGRESS & ANALYTICS -->
           ${activeTab === 'progress' &&
           html`
-            <main data-canvas-id="progress-section" className="space-y-5 sm:space-y-6">
+            <main data-canvas-id="progress-section" className="space-y-4 sm:space-y-5">
+              ${renderSectionSubBar('home')}
               <!-- Top 4 KPI Cards -->
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
@@ -5240,7 +5958,8 @@
           <!-- SECTION 3: PHONETICS & ALPHABET -->
           ${activeTab === 'phonetics' &&
           html`
-            <main data-canvas-id="phonetics-section" className="space-y-4">
+            <main data-canvas-id="phonetics-section" className="space-y-3.5">
+              ${renderSectionSubBar('library')}
               <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
                 <div className="flt-stick-inner flex flex-wrap items-center justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
                   <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
@@ -5388,7 +6107,8 @@
           <!-- SECTION 4: LINGUISTIC NOTES & CORRECTIONS -->
           ${activeTab === 'notes' &&
           html`
-            <main data-canvas-id="notes-section" className="space-y-4">
+            <main data-canvas-id="notes-section" className="space-y-3.5">
+              ${renderSectionSubBar('library')}
               <div className=${`flt-stick ${controlsHidden ? 'is-hidden' : ''}`}>
                 <div className="flt-stick-inner flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
                   <div className="flex flex-wrap items-center gap-2.5 flex-1">
@@ -5827,7 +6547,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.19'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.20'})</span>
                   </button>
 
                   <button

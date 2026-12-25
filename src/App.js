@@ -37,6 +37,7 @@
     Flame,
     LayoutGrid,
     List,
+    Info,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -238,15 +239,97 @@
   }
 
   // Golden Sweet Spot flexible width for Summary cards: max 3-4 spacious cards/row on Laptop, 2 for long sentences
-  function getFlexCardBasis(item, showAllDetails) {
+  function getFlexCardBasis(item, showAllDetails, showEnglish) {
     if (showAllDetails) return '360px';
     const germanLen = `${item.articleKey ? `${item.articleKey} ` : ''}${item.german || ''}`.trim().length;
+    const englishLen = showEnglish ? String(item.english || '').trim().length : 0;
     const arabicLen = String(item.arabic || '').trim().length;
     const ipaLen = String(item.ipa || '').trim().length;
-    const weight = Math.max(germanLen * 1.15, arabicLen * 0.95, ipaLen * 0.72);
+    const weight = Math.max(germanLen * 1.15, englishLen * 0.95, arabicLen * 0.95, ipaLen * 0.72);
     if (weight <= 22) return '272px'; // Max 4 spacious cards/row on 1280px
     if (weight <= 38) return '355px'; // 3 spacious cards/row on 1280px
     return '490px'; // 2 wide cards/row for long sentences
+  }
+
+  // Smart semantic coloring for the Information (ⓘ) note trigger & popover
+  // - Calm borderless/transparent rest state (no outer circle at rest; soft circular halo blooms on hover/open)
+  // - Correction / Warning notes (تصويب / خطأ / انتبه...) → Warm Amber
+  // - Standard linguistic / pronunciation info notes → Calm Info Sky-Blue
+  // - Sheet-only reference details → Calm Neutral Mint-Slate
+  function getNoteToneStyle(item, isDark, isOpen) {
+    const combined = `${item?.sheetMeaning || ''} ${item?.notes || ''}`;
+    const isCorrection = /تصويب|تصحيح|خطأ|خاطئ|الخلط|انتبه|احذر|تحذير/.test(combined);
+    const hasNotes = Boolean(item?.notes && String(item.notes).trim());
+
+    if (isCorrection) {
+      return {
+        kind: 'correction',
+        label: 'تصويب هام',
+        title: 'تصويب وتنبيه لغوي هام',
+        btnStyle: isOpen
+          ? {
+              backgroundColor: '#D97706',
+              color: '#FFFFFF',
+              borderColor: '#D97706',
+            }
+          : {
+              backgroundColor: 'transparent',
+              color: isDark ? '#F5B942' : '#C2680B',
+              borderColor: 'transparent',
+              '--note-hover-bg': isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+              '--note-hover-border': isDark ? 'rgba(251, 191, 36, 0.42)' : 'rgba(217, 119, 6, 0.34)',
+              '--note-hover-color': isDark ? '#FCD34D' : '#B45309',
+            },
+        accentColor: isDark ? '#FCD34D' : '#B45309',
+        borderColor: isDark ? 'rgba(251, 191, 36, 0.55)' : '#D97706',
+      };
+    }
+
+    if (hasNotes) {
+      return {
+        kind: 'info',
+        label: 'ملاحظة',
+        title: 'معلومة وملاحظة لغوية',
+        btnStyle: isOpen
+          ? {
+              backgroundColor: '#0284C7',
+              color: '#FFFFFF',
+              borderColor: '#0284C7',
+            }
+          : {
+              backgroundColor: 'transparent',
+              color: isDark ? '#6FAFD4' : '#4B8CB8',
+              borderColor: 'transparent',
+              '--note-hover-bg': isDark ? 'rgba(56, 189, 248, 0.2)' : '#E0F2FE',
+              '--note-hover-border': isDark ? 'rgba(125, 211, 252, 0.36)' : 'rgba(2, 132, 199, 0.28)',
+              '--note-hover-color': isDark ? '#7DD3FC' : '#0369A1',
+            },
+        accentColor: isDark ? '#7DD3FC' : '#0369A1',
+        borderColor: isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7',
+      };
+    }
+
+    return {
+      kind: 'sheet',
+      label: 'ملاحظة',
+      title: 'تفاصيل الورقة',
+      btnStyle: isOpen
+        ? {
+            backgroundColor: isDark ? '#46A395' : '#3D8C80',
+            color: '#FFFFFF',
+            borderColor: isDark ? '#46A395' : '#3D8C80',
+          }
+        : {
+            backgroundColor: 'transparent',
+            color: isDark ? '#7FA196' : '#6F867E',
+            borderColor: 'transparent',
+            '--note-hover-bg': isDark ? 'rgba(148, 163, 184, 0.18)' : '#EEF4F2',
+            '--note-hover-border': isDark ? 'rgba(148, 163, 184, 0.3)' : 'rgba(61, 140, 128, 0.24)',
+            '--note-hover-color': isDark ? '#A6C2B9' : '#3D8C80',
+          },
+      accentColor: isDark ? '#8CE0D0' : '#3D8C80',
+      borderColor: isDark ? 'rgba(70, 163, 149, 0.55)' : '#3D8C80',
+    };
   }
 
   // Render Arabic phonetic text + isolated LTR IPA brackets so [ˈʔapfl̩] never flips in RTL
@@ -335,6 +418,8 @@
     const [flashcardMode, setFlashcardMode] = useState(false);
     const [revealedCards, setRevealedCards] = useState({});
     const [showAllCardDetails, setShowAllCardDetails] = useState(false);
+    const [showEnglish, setShowEnglish] = useState(true);
+    const [showCardMetaTags, setShowCardMetaTags] = useState(false);
     const [summaryViewMode, setSummaryViewMode] = useState('cards'); // 'cards' | 'list'
     const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, alignRight, pinned }
 
@@ -348,6 +433,7 @@
       article: '',
       ipa: '',
       arabic: '',
+      english: '',
       sheetPron: '',
       sheetMeaning: '',
       notes: '',
@@ -457,6 +543,7 @@
         sheetPron: findIdx('النطق في الورقة', 5),
         sheetMeaning: findIdx('المعنى في الورقة', 6),
         notes: findIdx('ملاحظات', 7),
+        english: findIdx('بالإنجليزية', 8),
       };
 
       const parsedItems = [];
@@ -496,6 +583,7 @@
           articleKey,
           ipa: String(row[map.ipa] ?? '').trim(),
           arabic: String(row[map.arabic] ?? '').trim(),
+          english: String(row[map.english] ?? '').trim(),
           sheetPron: String(row[map.sheetPron] ?? '').trim(),
           sheetMeaning: String(row[map.sheetMeaning] ?? '').trim(),
           notes: String(row[map.notes] ?? '').trim(),
@@ -1269,7 +1357,7 @@
         }
         if (q) {
           const hay =
-            `${it.german} ${it.arabic} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
+            `${it.german} ${it.arabic} ${it.english} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1289,6 +1377,7 @@
         article: 'der (مذكر)',
         ipa: '',
         arabic: '',
+        english: '',
         sheetPron: '',
         sheetMeaning: '',
         notes: '',
@@ -1304,6 +1393,7 @@
         article: it.articleRaw,
         ipa: it.ipa,
         arabic: it.arabic,
+        english: it.english || '',
         sheetPron: it.sheetPron,
         sheetMeaning: it.sheetMeaning,
         notes: it.notes,
@@ -1324,6 +1414,7 @@
       rowArr[colMap.sheetPron] = formState.sheetPron.trim();
       rowArr[colMap.sheetMeaning] = formState.sheetMeaning.trim();
       rowArr[colMap.notes] = formState.notes.trim();
+      rowArr[colMap.english] = formState.english.trim();
 
       if (editingItem) {
         updateItem(vocabRangeIndex, editingItem.index_, rowArr);
@@ -1414,7 +1505,7 @@
       const matchesSearch = (it) => {
         if (!q) return true;
         const hay =
-          `${it.german} ${it.arabic} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
+          `${it.german} ${it.arabic} ${it.english} ${it.ipa} ${it.sheetPron} ${it.sheetMeaning} ${it.category} ${it.notes}`.toLowerCase();
         return hay.includes(q);
       };
       const matchesArticle = (it, artFilter) => {
@@ -2139,15 +2230,15 @@
 
                         ${examHistory.length > 0 &&
                         html`
-                          <div className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-5 space-y-3">
+                          <div className="app-card bg-white rounded-2xl border p-5 space-y-3">
                             <div className="flex items-center gap-2">
                               <${History} className="w-5 h-5" style=${{ color: THEME.primary }} />
                               <h3 className="text-base font-bold">سجل درجات الامتحانات (${examHistory.length})</h3>
                             </div>
-                            <div className="divide-y divide-black/[0.06]">
+                            <div className="divide-y divide-black/[0.06] rounded-xl overflow-hidden border border-black/[0.06]">
                               ${examHistory.map(
                                 (h, idx) => html`
-                                  <div key=${h.id} className="py-2.5 flex items-center justify-between text-sm">
+                                  <div key=${h.id} className="zebra-row px-3 py-2.5 flex items-center justify-between text-sm">
                                     <div className="flex items-center gap-3">
                                       <span
                                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -2182,7 +2273,7 @@
                     `
                   : currentQuestion
                   ? html`
-                      <div ref=${quizCardRef} className="bg-white rounded-2xl border border-black/[0.09] shadow-sm p-3.5 sm:p-5 w-full max-w-4xl flex-1">
+                      <div ref=${quizCardRef} className="app-card bg-white rounded-2xl border p-3.5 sm:p-5 w-full max-w-4xl flex-1">
                         <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 mb-2.5 sm:mb-3.5">
                           <span
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -2739,15 +2830,21 @@
                               `}
 
                               ${currentQuestion.item.notes &&
-                              html`
-                                <div className="flex items-start gap-2">
-                                  <${Sparkles} className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                                  <span>
-                                    <strong>ملاحظة المعلم: </strong>
-                                    ${currentQuestion.item.notes}
-                                  </span>
-                                </div>
-                              `}
+                              (() => {
+                                const fbTone = getNoteToneStyle(currentQuestion.item, isDark, false);
+                                return html`
+                                  <div className="flex items-start gap-2">
+                                    <${Info}
+                                      className="w-4 h-4 shrink-0 mt-0.5"
+                                      style=${{ color: fbTone.accentColor }}
+                                    />
+                                    <span>
+                                      <strong>ملاحظة المعلم: </strong>
+                                      ${currentQuestion.item.notes}
+                                    </span>
+                                  </div>
+                                `;
+                              })()}
                             </div>
 
                             <div className="flex justify-end pt-1">
@@ -3031,10 +3128,11 @@
                         const artStyle = getArticleStyle(m.articleKey, isDark);
                         const req = window.MistakeBank.MASTERY_STREAK_REQUIRED;
                         const progress = Math.min(req, m.correctStreak || 0);
+                        const mEnglish = (m.liveItem && m.liveItem.english) || m.english || '';
                         return html`
                           <div
                             key=${m.key}
-                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                            className="app-card bg-white rounded-2xl border p-4 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-2.5">
                               <div className="flex items-center justify-between gap-2">
@@ -3068,30 +3166,38 @@
                                 </div>
                               </div>
 
-                              <div dir="ltr" className="flex items-center justify-between gap-2 pt-0.5">
-                                <div className="text-xl font-bold text-slate-900">
-                                  ${m.articleKey &&
-                                  html`
-                                    <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
-                                      ${m.articleKey}
-                                    </span>
-                                  `}
-                                  ${m.german}
-                                </div>
+                              <div dir="ltr" className="flex items-start gap-2.5 pt-0.5 text-left">
                                 <button
                                   type="button"
                                   onClick=${() =>
                                     speakGerman(`${m.articleKey ? `${m.articleKey} ` : ''}${m.german}`)
                                   }
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
+                                  className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
                                   title="استماع للنطق بالألمانية"
                                 >
                                   <${Volume2} className="w-4 h-4" />
                                 </button>
+                                <div className="min-w-0 flex-1 text-left">
+                                  <div className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
+                                    ${m.articleKey &&
+                                    html`
+                                      <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
+                                        ${m.articleKey}
+                                      </span>
+                                    `}
+                                    ${m.german}
+                                  </div>
+                                  ${mEnglish &&
+                                  html`
+                                    <div className="text-xs sm:text-[13px] font-medium text-slate-500 leading-snug mt-0.5">
+                                      ${mEnglish}
+                                    </div>
+                                  `}
+                                </div>
                               </div>
 
-                              <div className="text-base font-bold text-teal-800">${m.arabic}</div>
+                              <div dir="rtl" className="pt-2 border-t border-black/[0.06] text-base font-bold text-teal-800 text-right">${m.arabic}</div>
 
                               ${m.ipa &&
                               html`
@@ -3211,28 +3317,10 @@
                         type="text"
                         value=${searchQuery}
                         onChange=${(e) => setSearchQuery(e.target.value)}
-                        placeholder="ابحث بالألمانية أو العربية..."
+                        placeholder="ابحث بالألمانية أو العربية أو الإنجليزية..."
                         className="w-full pr-8 pl-2.5 py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
                       />
                     </div>
-
-                    <button
-                      type="button"
-                      onClick=${() => {
-                        setShowAllCardDetails(!showAllCardDetails);
-                        setActiveNotePopover(null);
-                      }}
-                      style=${
-                        showAllCardDetails
-                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
-                          : { backgroundColor: THEME.lane, color: THEME.fg }
-                      }
-                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                      title="إظهار أو إخفاء الملاحظات في كل البطاقات"
-                    >
-                      <${BookOpen} className="w-3.5 h-3.5" />
-                      <span>ملاحظات</span>
-                    </button>
 
                     <button
                       type="button"
@@ -3301,9 +3389,55 @@
                         (a) => html`<option key=${a.id} value=${a.id}>${a.label} (${a.total})</option>`
                       )}
                     </select>
+
+                    <!-- Mobile compact display toggles inside horizontal strip -->
+                    <button
+                      type="button"
+                      onClick=${() => setShowEnglish((prev) => !prev)}
+                      style=${
+                        showEnglish
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex sm:hidden items-center px-2.5 py-1 rounded-xl text-xs font-mono font-bold whitespace-nowrap shrink-0"
+                      title="إظهار أو إخفاء الترجمة الإنجليزية"
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick=${() => setShowCardMetaTags((prev) => !prev)}
+                      style=${
+                        showCardMetaTags
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
+                      title="إظهار أو إخفاء التصنيف والدرس على البطاقات"
+                    >
+                      <${Layers} className="w-3.5 h-3.5" />
+                      <span>التصنيفات</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setShowAllCardDetails(!showAllCardDetails);
+                        setActiveNotePopover(null);
+                      }}
+                      style=${
+                        showAllCardDetails
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex sm:hidden items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
+                      title="إظهار أو إخفاء الملاحظات في كل البطاقات"
+                    >
+                      <${BookOpen} className="w-3.5 h-3.5" />
+                      <span>ملاحظات</span>
+                    </button>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-2 shrink-0">
+                  <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                     <!-- Cards / List Segmented Toggle -->
                     <div className="inline-flex bg-black/[0.05] p-0.5 rounded-xl">
                       <button
@@ -3344,6 +3478,35 @@
 
                     <button
                       type="button"
+                      onClick=${() => setShowEnglish((prev) => !prev)}
+                      style=${
+                        showEnglish
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex items-center px-2.5 py-1.5 rounded-xl text-xs font-mono font-bold transition-colors whitespace-nowrap"
+                      title="إظهار أو إخفاء الترجمة الإنجليزية (EN)"
+                    >
+                      EN
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick=${() => setShowCardMetaTags((prev) => !prev)}
+                      style=${
+                        showCardMetaTags
+                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                      title="إظهار أو إخفاء وسوم التصنيف والدرس على البطاقات والصفوف"
+                    >
+                      <${Layers} className="w-3.5 h-3.5" />
+                      <span>التصنيفات</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick=${() => {
                         setShowAllCardDetails(!showAllCardDetails);
                         setActiveNotePopover(null);
@@ -3353,26 +3516,11 @@
                           ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                       title="عرض الملاحظات وتفاصيل الورقة داخل كل البطاقات"
                     >
                       <${BookOpen} className="w-3.5 h-3.5" />
-                      <span>${showAllCardDetails ? 'عرض مضغوط' : 'إظهار الملاحظات'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick=${() => {
-                        setSummaryViewMode((prev) => (prev === 'cards' ? 'list' : 'cards'));
-                        setActiveNotePopover(null);
-                      }}
-                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                      className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                      title=${summaryViewMode === 'cards' ? 'التبديل لوضع القائمة السريعة' : 'التبديل لوضع البطاقات'}
-                    >
-                      ${summaryViewMode === 'cards'
-                        ? html`<${List} className="w-3.5 h-3.5" />`
-                        : html`<${LayoutGrid} className="w-3.5 h-3.5" />`}
-                      <span>${summaryViewMode === 'cards' ? 'قائمة' : 'بطاقات'}</span>
+                      <span>${showAllCardDetails ? 'إخفاء الملاحظات' : 'الملاحظات'}</span>
                     </button>
 
                     <button
@@ -3386,7 +3534,7 @@
                           ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                     >
                       ${flashcardMode ? html`<${EyeOff} className="w-3.5 h-3.5" />` : html`<${Eye} className="w-3.5 h-3.5" />`}
                       <span>مراجعة سريعة</span>
@@ -3395,35 +3543,74 @@
                 </div>
               </div>
 
-              <!-- Layer 1: Reading Context Strip (Pinned cleanly at top when scrolling down) -->
-              <div className="reading-context-stick rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-semibold">
-                <div className="truncate text-teal-950">
-                  <span>${summaryContextLabel}</span>
-                  <span className="mx-1.5 opacity-40">|</span>
-                  <span style=${{ color: THEME.primary }}>${filteredItems.length} بطاقة</span>
-                  ${flashcardMode && html`<span className="mr-2 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px]">مراجعة سريعة</span>`}
+              <!-- Layer 1: Reading Context Strip (+ Sticky List Column Header when in List View, zero gap / zero overlap) -->
+              <div
+                className=${`reading-context-stick ${
+                  summaryViewMode === 'list' ? 'rounded-t-2xl border border-black/[0.08]' : 'rounded-xl'
+                }`}
+              >
+                <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-semibold">
+                  <div className="truncate text-teal-950">
+                    <span>${summaryContextLabel}</span>
+                    <span className="mx-1.5 opacity-40">|</span>
+                    <span style=${{ color: THEME.primary }}>${filteredItems.length} بطاقة</span>
+                    ${flashcardMode && html`<span className="mr-2 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px]">مراجعة سريعة</span>`}
+                  </div>
+                  ${hasSummaryFilters &&
+                  html`
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setSearchQuery('');
+                        setSelectedLesson('الكل');
+                        setSelectedCategory('الكل');
+                        setSelectedArticleFilter('الكل');
+                      }}
+                      className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
+                    >
+                      مسح الفلاتر
+                    </button>
+                  `}
                 </div>
-                ${hasSummaryFilters &&
+
+                ${summaryViewMode === 'list' &&
                 html`
-                  <button
-                    type="button"
-                    onClick=${() => {
-                      setSearchQuery('');
-                      setSelectedLesson('الكل');
-                      setSelectedCategory('الكل');
-                      setSelectedArticleFilter('الكل');
-                    }}
-                    className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
+                  <div
+                    dir="ltr"
+                    className="list-col-header hidden sm:flex items-stretch px-2 border-t border-black/[0.08] text-[11px] font-bold text-slate-600"
                   >
-                    مسح الفلاتر
-                  </button>
+                    <div
+                      className=${`${
+                        showEnglish ? 'w-[28%] min-w-[160px] lg:min-w-[215px]' : 'w-[33%] min-w-[175px] lg:min-w-[225px]'
+                      } shrink-0 text-left py-1.5 px-2 pl-10`}
+                    >
+                      الألمانية (Wort)
+                    </div>
+                    ${showEnglish &&
+                    html`
+                      <div className="vocab-col-sep w-[18%] min-w-[95px] lg:min-w-[130px] shrink-0 text-left py-1.5 px-3">
+                        English (EN)
+                      </div>
+                    `}
+                    <div
+                      dir="rtl"
+                      className=${`vocab-col-sep ${
+                        showEnglish ? 'w-[23%] min-w-[130px] lg:min-w-[160px]' : 'w-[27%] min-w-[140px] lg:min-w-[175px]'
+                      } shrink-0 text-right py-1.5 px-3`}
+                    >
+                      النطق الصوتي
+                    </div>
+                    <div dir="rtl" className="vocab-col-sep flex-1 min-w-0 text-right py-1.5 px-3">
+                      المعنى بالعربية
+                    </div>
+                  </div>
                 `}
               </div>
 
-              <!-- Vocabulary Display: Spacious Flexible Cards (3-4/row) OR Ultra-Clean Quick List -->
+              <!-- Vocabulary Display: Language-Aligned Quick List OR Spacious Flexible Cards (3-4/row) -->
               ${summaryViewMode === 'list'
                 ? html`
-                    <div className="bg-white rounded-2xl border border-black/[0.09] shadow-xs divide-y divide-black/[0.06]">
+                    <div className="vocab-list-shell -mt-2.5 sm:-mt-3 bg-white rounded-b-2xl border-x border-b shadow-xs">
                       ${filteredItems.map((it) => {
                         const artStyle = getArticleStyle(it.articleKey, isDark);
                         const isRevealed = !flashcardMode || !!revealedCards[it.index_];
@@ -3432,37 +3619,59 @@
                           !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                         const mKey = window.MistakeBank.getItemKey(it);
                         const isFlagged = activeMistakeKeySet.has(mKey);
+                        const shortLesson = it.lesson.replace(/\s*\([^)]*\)/, '');
+                        const noteTone = getNoteToneStyle(it, isDark, isPopoverOpen);
 
                         return html`
                           <div
                             key=${it.index_}
-                            className=${`group relative px-3 sm:px-4 py-2.5 transition-colors hover:bg-slate-50/70 ${
+                            className=${`vocab-list-row group relative px-3 sm:px-2 py-2.5 sm:py-0 ${
                               isPopoverOpen ? 'z-30' : 'hover:z-20'
                             }`}
                           >
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-                              <!-- Right side (RTL): German word + Audio -->
-                              <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:min-w-[230px] sm:w-[28%] shrink-0">
-                                <div dir="ltr" className="flex items-center gap-2 min-w-0">
+                            <div
+                              dir="ltr"
+                              className="flex flex-col sm:flex-row sm:items-stretch gap-2 sm:gap-0"
+                            >
+                              <!-- Col 1 (Far Left, LTR): Pinned Speaker + German Word -->
+                              <div
+                                className=${`flex items-start sm:items-center justify-between gap-2 sm:py-2.5 sm:px-2 ${
+                                  showEnglish
+                                    ? 'sm:w-[28%] sm:min-w-[160px] lg:min-w-[215px]'
+                                    : 'sm:w-[33%] sm:min-w-[175px] lg:min-w-[225px]'
+                                } shrink-0`}
+                              >
+                                <div dir="ltr" className="flex items-start gap-2.5 min-w-0 flex-1 text-left">
                                   <button
                                     type="button"
                                     onClick=${() =>
                                       speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
                                     }
                                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                    className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
+                                    className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
                                     title="استماع للنطق بالألمانية"
                                   >
                                     <${Volume2} className="w-3.5 h-3.5" />
                                   </button>
-                                  <div className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                                    ${it.articleKey &&
+                                  <div className="min-w-0 flex-1 text-left">
+                                    <div className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug">
+                                      ${it.articleKey &&
+                                      html`
+                                        <span style=${{ color: artStyle.fg }} className="font-bold mr-1">
+                                          ${it.articleKey}
+                                        </span>
+                                      `}
+                                      ${it.german}
+                                    </div>
+                                    <!-- Mobile inline English right under German -->
+                                    ${showEnglish &&
+                                    isRevealed &&
+                                    it.english &&
                                     html`
-                                      <span style=${{ color: artStyle.fg }} className="font-bold mr-1">
-                                        ${it.articleKey}
-                                      </span>
+                                      <div className="sm:hidden text-xs font-medium text-slate-500 leading-snug mt-0.5">
+                                        ${it.english}
+                                      </div>
                                     `}
-                                    ${it.german}
                                   </div>
                                 </div>
 
@@ -3503,26 +3712,292 @@
                                 </div>
                               </div>
 
-                              <!-- Center: Arabic meaning + IPA (or Flashcard reveal) -->
                               ${isRevealed
                                 ? html`
-                                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 flex-1 min-w-0">
-                                      <div className="text-sm sm:text-base font-bold text-teal-800 sm:min-w-[140px] sm:flex-1">
-                                        ${it.arabic}
+                                    <!-- Col 2 (Left-Center, Desktop LTR): English Translation -->
+                                    ${showEnglish &&
+                                    html`
+                                      <div
+                                        dir="ltr"
+                                        className="vocab-col-sep hidden sm:flex items-center sm:w-[18%] sm:min-w-[95px] lg:min-w-[130px] shrink-0 text-left text-[13px] font-medium text-slate-600 leading-snug sm:py-2.5 sm:px-3"
+                                      >
+                                        ${it.english || html`<span className="opacity-35">—</span>`}
                                       </div>
-                                      ${it.ipa &&
+                                    `}
+
+                                    <!-- Col 3 (Right-Center, Desktop RTL): Phonetic / IPA (right) + Fixed Info (ⓘ) Trigger (left) -->
+                                    <div
+                                      dir="rtl"
+                                      className=${`vocab-col-sep hidden sm:flex items-center justify-between gap-2 ${
+                                        showEnglish
+                                          ? 'sm:w-[23%] sm:min-w-[130px] lg:min-w-[160px]'
+                                          : 'sm:w-[27%] sm:min-w-[140px] lg:min-w-[175px]'
+                                      } shrink-0 text-right sm:py-2.5 sm:px-3`}
+                                    >
+                                      <div className="min-w-0 flex-1 flex items-center justify-start">
+                                        ${it.ipa
+                                          ? html`
+                                              <div className="text-xs sm:text-[13px] font-semibold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-0.5 rounded-lg leading-snug max-w-full">
+                                                ${renderPhoneticText(it.ipa)}
+                                              </div>
+                                            `
+                                          : html`<span className="text-xs text-slate-400">—</span>`}
+                                      </div>
+
+                                      ${hasExtraDetails &&
+                                      !showAllCardDetails &&
                                       html`
                                         <div
-                                          dir="rtl"
-                                          className="text-xs sm:text-sm font-semibold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-0.5 rounded-lg whitespace-nowrap"
+                                          className="relative shrink-0"
+                                          onMouseEnter=${(e) => {
+                                            const pos = computePopoverPlacement(e.currentTarget);
+                                            setActiveNotePopover((prev) =>
+                                              prev && prev.idx === it.index_ && prev.pinned
+                                                ? prev
+                                                : { idx: it.index_, ...pos, pinned: false }
+                                            );
+                                          }}
+                                          onMouseLeave=${() => {
+                                            setActiveNotePopover((prev) =>
+                                              prev && prev.idx === it.index_ && !prev.pinned ? null : prev
+                                            );
+                                          }}
                                         >
-                                          ${renderPhoneticText(it.ipa)}
+                                          <button
+                                            type="button"
+                                            onClick=${(e) => {
+                                              e.stopPropagation();
+                                              const pos = computePopoverPlacement(e.currentTarget);
+                                              setActiveNotePopover((prev) =>
+                                                prev && prev.idx === it.index_ && prev.pinned
+                                                  ? null
+                                                  : { idx: it.index_, ...pos, pinned: true }
+                                              );
+                                            }}
+                                            style=${noteTone.btnStyle}
+                                            className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
+                                              isPopoverOpen ? 'is-open' : ''
+                                            }`}
+                                            aria-label=${noteTone.title}
+                                            title=${noteTone.title}
+                                          >
+                                            <${Info} className="w-4 h-4" />
+                                          </button>
+
+                                          ${isPopoverOpen &&
+                                          html`
+                                            <div
+                                              dir="rtl"
+                                              onClick=${(e) => e.stopPropagation()}
+                                              style=${{
+                                                backgroundColor: THEME.card,
+                                                borderColor: noteTone.borderColor,
+                                              }}
+                                              className=${`note-floating-popover absolute ${
+                                                activeNotePopover.alignRight ? 'right-0' : 'left-0'
+                                              } ${
+                                                activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                              } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                            >
+                                              <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
+                                                <div className="min-w-0">
+                                                  <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: noteTone.accentColor }}>
+                                                    <${Info} className="w-3.5 h-3.5 shrink-0" />
+                                                    <span>${noteTone.title}</span>
+                                                  </span>
+                                                  <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                                    ${it.category} • ${shortLesson}
+                                                  </div>
+                                                </div>
+                                                <button
+                                                  type="button"
+                                                  onClick=${() => setActiveNotePopover(null)}
+                                                  className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
+                                                  title="إغلاق"
+                                                >
+                                                  <${X} className="w-3.5 h-3.5" />
+                                                </button>
+                                              </div>
+                                              ${it.notes &&
+                                              html`<p className="text-xs font-medium text-slate-800 leading-relaxed">${it.notes}</p>`}
+                                              ${(it.sheetPron || it.sheetMeaning) &&
+                                              html`
+                                                <div
+                                                  style=${{ backgroundColor: THEME.lane }}
+                                                  className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                                >
+                                                  ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
+                                                  ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                                </div>
+                                              `}
+                                            </div>
+                                          `}
                                         </div>
                                       `}
                                     </div>
+
+                                    <!-- Col 4 (Far Right, RTL): Arabic Meaning + Optional Meta + Mobile Popover + Desktop Actions -->
+                                    <div
+                                      dir="rtl"
+                                      className="vocab-col-sep flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:flex-1 min-w-0 text-right sm:py-2.5 sm:px-3"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                                        <div className="text-sm sm:text-[15px] font-bold text-teal-800 leading-snug text-right">
+                                          ${it.arabic}
+                                        </div>
+                                        <!-- Mobile IPA inline beside Arabic -->
+                                        ${it.ipa &&
+                                        html`
+                                          <div
+                                            dir="rtl"
+                                            className="sm:hidden text-xs font-semibold text-teal-900 bg-teal-50/75 border border-teal-100 px-2 py-0.5 rounded-lg"
+                                          >
+                                            ${renderPhoneticText(it.ipa)}
+                                          </div>
+                                        `}
+                                        ${showCardMetaTags &&
+                                        html`
+                                          <span
+                                            style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[130px]"
+                                          >
+                                            ${it.category}
+                                          </span>
+                                          <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                            ${shortLesson}
+                                          </span>
+                                        `}
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <!-- Mobile-only Info trigger (on desktop it lives pinned left inside Col 3) -->
+                                        ${hasExtraDetails &&
+                                        !showAllCardDetails &&
+                                        html`
+                                          <div className="relative shrink-0 sm:hidden">
+                                            <button
+                                              type="button"
+                                              onClick=${(e) => {
+                                                e.stopPropagation();
+                                                const pos = computePopoverPlacement(e.currentTarget);
+                                                setActiveNotePopover((prev) =>
+                                                  prev && prev.idx === it.index_ && prev.pinned
+                                                    ? null
+                                                    : { idx: it.index_, ...pos, pinned: true }
+                                                );
+                                              }}
+                                              style=${noteTone.btnStyle}
+                                              className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
+                                                isPopoverOpen ? 'is-open' : ''
+                                              }`}
+                                              aria-label=${noteTone.title}
+                                              title=${noteTone.title}
+                                            >
+                                              <${Info} className="w-4 h-4" />
+                                            </button>
+
+                                            ${isPopoverOpen &&
+                                            html`
+                                              <div
+                                                dir="rtl"
+                                                onClick=${(e) => e.stopPropagation()}
+                                                style=${{
+                                                  backgroundColor: THEME.card,
+                                                  borderColor: noteTone.borderColor,
+                                                }}
+                                                className=${`note-floating-popover absolute ${
+                                                  activeNotePopover.alignRight ? 'right-0' : 'left-0'
+                                                } ${
+                                                  activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                                } z-40 w-64 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                              >
+                                                <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
+                                                  <div className="min-w-0">
+                                                    <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: noteTone.accentColor }}>
+                                                      <${Info} className="w-3.5 h-3.5 shrink-0" />
+                                                      <span>${noteTone.title}</span>
+                                                    </span>
+                                                    <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                                      ${it.category} • ${shortLesson}
+                                                    </div>
+                                                  </div>
+                                                  <button
+                                                    type="button"
+                                                    onClick=${() => setActiveNotePopover(null)}
+                                                    className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
+                                                    title="إغلاق"
+                                                  >
+                                                    <${X} className="w-3.5 h-3.5" />
+                                                  </button>
+                                                </div>
+                                                ${it.notes &&
+                                                html`<p className="text-xs font-medium text-slate-800 leading-relaxed">${it.notes}</p>`}
+                                                ${(it.sheetPron || it.sheetMeaning) &&
+                                                html`
+                                                  <div
+                                                    style=${{ backgroundColor: THEME.lane }}
+                                                    className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                                  >
+                                                    ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
+                                                    ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                                  </div>
+                                                `}
+                                              </div>
+                                            `}
+                                          </div>
+                                        `}
+
+                                        <div className="hidden sm:flex items-center gap-0.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick=${() => {
+                                              if (isFlagged) {
+                                                setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                                showToast('تمت الإزالة من بنك الأخطاء');
+                                              } else {
+                                                const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                                if (res.added) {
+                                                  setMistakesMap(res.nextMap);
+                                                  showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                                }
+                                              }
+                                            }}
+                                            style=${
+                                              isFlagged
+                                                ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                                                : undefined
+                                            }
+                                            className=${`p-1 rounded-lg transition-colors ${
+                                              isFlagged
+                                                ? 'opacity-100'
+                                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
+                                            }`}
+                                            title=${isFlagged ? 'في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء'}
+                                          >
+                                            <${Flag} className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick=${() => openEditDrawer(it)}
+                                            className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
+                                            title="تعديل"
+                                          >
+                                            <${Pencil} className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick=${() => handleDeleteItem(it)}
+                                            className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
+                                            title="حذف"
+                                          >
+                                            <${Trash2} className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
                                   `
                                 : html`
-                                    <div className="flex-1">
+                                    <div dir="rtl" className="flex-1 flex items-center justify-start sm:justify-center">
                                       <button
                                         type="button"
                                         onClick=${() => toggleRevealCard(it.index_)}
@@ -3533,159 +4008,19 @@
                                       </button>
                                     </div>
                                   `}
-
-                              <!-- Left side (RTL): Category + Note Popover + Desktop Actions -->
-                              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                                <span
-                                  style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[130px]"
-                                >
-                                  ${it.category}
-                                </span>
-
-                                ${hasExtraDetails &&
-                                !showAllCardDetails &&
-                                html`
-                                  <div
-                                    className="relative shrink-0"
-                                    onMouseEnter=${(e) => {
-                                      const pos = computePopoverPlacement(e.currentTarget);
-                                      setActiveNotePopover((prev) =>
-                                        prev && prev.idx === it.index_ && prev.pinned
-                                          ? prev
-                                          : { idx: it.index_, ...pos, pinned: false }
-                                      );
-                                    }}
-                                    onMouseLeave=${() => {
-                                      setActiveNotePopover((prev) =>
-                                        prev && prev.idx === it.index_ && !prev.pinned ? null : prev
-                                      );
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick=${(e) => {
-                                        e.stopPropagation();
-                                        const pos = computePopoverPlacement(e.currentTarget);
-                                        setActiveNotePopover((prev) =>
-                                          prev && prev.idx === it.index_ && prev.pinned
-                                            ? null
-                                            : { idx: it.index_, ...pos, pinned: true }
-                                        );
-                                      }}
-                                      style=${
-                                        isPopoverOpen
-                                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
-                                          : { backgroundColor: THEME.lane, color: THEME.primary }
-                                      }
-                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap"
-                                    >
-                                      <${Sparkles} className="w-3 h-3" />
-                                      <span>ملاحظة</span>
-                                    </button>
-
-                                    ${isPopoverOpen &&
-                                    html`
-                                      <div
-                                        onClick=${(e) => e.stopPropagation()}
-                                        style=${{
-                                          backgroundColor: THEME.card,
-                                          borderColor: THEME.primary,
-                                        }}
-                                        className=${`note-floating-popover absolute ${
-                                          activeNotePopover.alignRight ? 'right-0' : 'left-0'
-                                        } ${
-                                          activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-1.5`}
-                                      >
-                                        <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
-                                          <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: THEME.primary }}>
-                                            <${Sparkles} className="w-3.5 h-3.5" />
-                                            <span>ملاحظات وتفاصيل الورقة</span>
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick=${() => setActiveNotePopover(null)}
-                                            className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400"
-                                            title="إغلاق"
-                                          >
-                                            <${X} className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
-                                        ${(it.sheetPron || it.sheetMeaning) &&
-                                        html`
-                                          <div
-                                            style=${{ backgroundColor: THEME.lane }}
-                                            className="text-[11px] text-slate-700 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
-                                          >
-                                            ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
-                                            ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
-                                          </div>
-                                        `}
-                                        ${it.notes &&
-                                        html`<p className="text-xs text-slate-700 leading-relaxed">${it.notes}</p>`}
-                                      </div>
-                                    `}
-                                  </div>
-                                `}
-
-                                <div className="hidden sm:flex items-center gap-0.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick=${() => {
-                                      if (isFlagged) {
-                                        setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
-                                        showToast('تمت الإزالة من بنك الأخطاء');
-                                      } else {
-                                        const res = window.MistakeBank.addManualMistake(mistakesMap, it);
-                                        if (res.added) {
-                                          setMistakesMap(res.nextMap);
-                                          showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
-                                        }
-                                      }
-                                    }}
-                                    style=${
-                                      isFlagged
-                                        ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
-                                        : undefined
-                                    }
-                                    className=${`p-1 rounded-lg transition-colors ${
-                                      isFlagged
-                                        ? 'opacity-100'
-                                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
-                                    }`}
-                                    title=${isFlagged ? 'في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء'}
-                                  >
-                                    <${Flag} className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick=${() => openEditDrawer(it)}
-                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
-                                    title="تعديل"
-                                  >
-                                    <${Pencil} className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick=${() => handleDeleteItem(it)}
-                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
-                                    title="حذف"
-                                  >
-                                    <${Trash2} className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
                             </div>
 
                             ${showAllCardDetails &&
                             hasExtraDetails &&
                             isRevealed &&
                             html`
-                              <div className="mt-2 pt-1.5 border-t border-black/[0.05] text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+                              <div dir="rtl" className="mt-2 sm:mt-0 sm:px-3 sm:pb-2.5 pt-1.5 border-t border-black/[0.06] text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1 text-right">
+                                <span className="text-[11px] font-semibold" style=${{ color: THEME.primary }}>
+                                  ${it.category} • ${shortLesson}
+                                </span>
+                                ${it.notes && html`<span className="font-medium text-slate-800">${it.notes}</span>`}
                                 ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
                                 ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
-                                ${it.notes && html`<span className="text-slate-700">${it.notes}</span>`}
                               </div>
                             `}
                           </div>
@@ -3703,27 +4038,30 @@
                   const isPopoverOpen = !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                   const mKey = window.MistakeBank.getItemKey(it);
                   const isFlagged = activeMistakeKeySet.has(mKey);
-                  const cardBasis = getFlexCardBasis(it, showAllCardDetails);
+                  const cardBasis = getFlexCardBasis(it, showAllCardDetails, showEnglish);
+                  const shortLesson = it.lesson.replace(/\s*\([^)]*\)/, '');
+                  const noteTone = getNoteToneStyle(it, isDark, isPopoverOpen);
 
                   return html`
                     <div
                       key=${it.index_}
                       style=${{ '--card-basis': cardBasis }}
-                      className=${`vocab-flex-card group relative bg-white rounded-2xl border border-black/[0.09] shadow-xs p-3.5 flex flex-col justify-between gap-2 hover:shadow-md transition-shadow ${
+                      className=${`vocab-flex-card app-card group relative bg-white rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${
                         isPopoverOpen ? 'z-30' : 'hover:z-20'
                       }`}
                     >
-                      <!-- Compact Top Meta + Inline Actions Row (eliminates bulky separate footer) -->
-                      <div className="flex items-center justify-between gap-1.5 min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                      <!-- Optional Meta Tags Strip (Hidden by default for calm reading; toggled via التصنيفات) -->
+                      ${showCardMetaTags &&
+                      html`
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                           <span
                             style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[130px] sm:max-w-[155px]"
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[155px]"
                           >
                             ${it.category}
                           </span>
-                          <span className="text-[10px] text-slate-400 truncate max-w-[85px]">
-                            ${it.lesson.replace(/\s*\([^)]*\)/, '')}
+                          <span className="text-[10px] text-slate-400 truncate max-w-[90px]">
+                            ${shortLesson}
                           </span>
                           ${!it.articleKey &&
                           it.articleRaw &&
@@ -3737,8 +4075,44 @@
                             </span>
                           `}
                         </div>
+                      `}
 
-                        <div className="flex items-center gap-0.5 shrink-0">
+                      <!-- Upper Latin Zone (LTR): Fixed Left Speaker + German Word + English Meaning + Subtle Corner Actions -->
+                      <div dir="ltr" className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1 text-left">
+                          <button
+                            type="button"
+                            onClick=${() =>
+                              speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                            }
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
+                            title="استماع للنطق بالألمانية"
+                          >
+                            <${Volume2} className="w-4 h-4" />
+                          </button>
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                              ${it.articleKey &&
+                              html`
+                                <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
+                                  ${it.articleKey}
+                                </span>
+                              `}
+                              ${it.german}
+                            </div>
+                            ${showEnglish &&
+                            isRevealed &&
+                            it.english &&
+                            html`
+                              <div className="text-xs sm:text-[13px] font-medium text-slate-500 leading-snug mt-0.5">
+                                ${it.english}
+                              </div>
+                            `}
+                          </div>
+                        </div>
+
+                        <div dir="rtl" className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
                             onClick=${() => {
@@ -3786,36 +4160,12 @@
                         </div>
                       </div>
 
-                      <!-- German Word + Audio Speaker -->
-                      <div dir="ltr" className="flex items-center justify-between gap-2">
-                        <div className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
-                          ${it.articleKey &&
-                          html`
-                            <span style=${{ color: artStyle.fg }} className="font-bold mr-1.5">
-                              ${it.articleKey}
-                            </span>
-                          `}
-                          ${it.german}
-                        </div>
-                        <button
-                          type="button"
-                          onClick=${() =>
-                            speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
-                          }
-                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                          className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
-                          title="استماع للنطق بالألمانية"
-                        >
-                          <${Volume2} className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <!-- Meaning + Compact IPA + Optional Expandable Notes -->
+                      <!-- Lower Arabic Zone (RTL): Arabic Meaning + IPA + Optional Floating Note Popover -->
                       ${isRevealed
                         ? html`
-                            <div className="space-y-1">
+                            <div dir="rtl" className="pt-2 border-t border-black/[0.06] space-y-1.5 text-right">
                               <div className="flex items-center justify-between gap-2">
-                                <div className="text-sm sm:text-base font-bold text-teal-800 leading-snug">
+                                <div className="text-sm sm:text-base font-bold text-teal-800 leading-snug text-right">
                                   ${it.arabic}
                                 </div>
                                 ${hasExtraDetails &&
@@ -3848,63 +4198,67 @@
                                             : { idx: it.index_, ...pos, pinned: true }
                                         );
                                       }}
-                                      style=${
-                                        isPopoverOpen
-                                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
-                                          : { backgroundColor: THEME.lane, color: THEME.primary }
-                                      }
-                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap"
-                                      title="مرّر الماوس أو اضغط لعرض الملاحظات"
+                                      style=${noteTone.btnStyle}
+                                      className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
+                                        isPopoverOpen ? 'is-open' : ''
+                                      }`}
+                                      aria-label=${noteTone.title}
+                                      title=${noteTone.title}
                                     >
-                                      <${Sparkles} className="w-3 h-3" />
-                                      <span>ملاحظة</span>
+                                      <${Info} className="w-4 h-4" />
                                     </button>
 
                                     ${isPopoverOpen &&
                                     html`
                                       <div
+                                        dir="rtl"
                                         onClick=${(e) => e.stopPropagation()}
                                         style=${{
                                           backgroundColor: THEME.card,
-                                          borderColor: THEME.primary,
+                                          borderColor: noteTone.borderColor,
                                         }}
                                         className=${`note-floating-popover absolute ${
                                           activeNotePopover.alignRight ? 'right-0' : 'left-0'
                                         } ${
                                           activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-1.5`}
+                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
                                       >
                                         <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
-                                          <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: THEME.primary }}>
-                                            <${Sparkles} className="w-3.5 h-3.5" />
-                                            <span>ملاحظات وتفاصيل الورقة</span>
-                                          </span>
+                                          <div className="min-w-0">
+                                            <span className="text-[11px] font-bold flex items-center gap-1" style=${{ color: noteTone.accentColor }}>
+                                              <${Info} className="w-3.5 h-3.5 shrink-0" />
+                                              <span>${noteTone.title}</span>
+                                            </span>
+                                            <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                              ${it.category} • ${shortLesson}
+                                            </div>
+                                          </div>
                                           <button
                                             type="button"
                                             onClick=${() => setActiveNotePopover(null)}
-                                            className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400"
+                                            className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
                                             title="إغلاق"
                                           >
                                             <${X} className="w-3.5 h-3.5" />
                                           </button>
                                         </div>
 
+                                        ${it.notes &&
+                                        html`
+                                          <p className="text-xs font-medium text-slate-800 leading-relaxed">
+                                            ${it.notes}
+                                          </p>
+                                        `}
+
                                         ${(it.sheetPron || it.sheetMeaning) &&
                                         html`
                                           <div
                                             style=${{ backgroundColor: THEME.lane }}
-                                            className="text-[11px] text-slate-700 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                            className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
                                           >
                                             ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
                                             ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
                                           </div>
-                                        `}
-
-                                        ${it.notes &&
-                                        html`
-                                          <p className="text-xs text-slate-700 leading-relaxed">
-                                            ${it.notes}
-                                          </p>
                                         `}
                                       </div>
                                     `}
@@ -3916,7 +4270,7 @@
                               html`
                                 <div
                                   dir="rtl"
-                                  className="text-xs sm:text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2 py-1 rounded-lg tracking-wide"
+                                  className="text-xs sm:text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1 rounded-lg tracking-wide text-right"
                                 >
                                   ${renderPhoneticText(it.ipa)}
                                 </div>
@@ -3926,18 +4280,21 @@
                               hasExtraDetails &&
                               html`
                                 <div className="space-y-1 pt-0.5">
+                                  <div className="text-[10px] font-semibold" style=${{ color: THEME.primary }}>
+                                    ${it.category} • ${shortLesson}
+                                  </div>
+                                  ${it.notes &&
+                                  html`
+                                    <p className="text-xs text-slate-700 bg-slate-50 p-2 rounded-lg leading-relaxed">
+                                      ${it.notes}
+                                    </p>
+                                  `}
                                   ${(it.sheetPron || it.sheetMeaning) &&
                                   html`
                                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
                                       ${it.sheetPron && html`<span>نطق الورقة: ${it.sheetPron}</span>`}
                                       ${it.sheetMeaning && html`<span>معنى الورقة: ${it.sheetMeaning}</span>`}
                                     </div>
-                                  `}
-                                  ${it.notes &&
-                                  html`
-                                    <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
-                                      ${it.notes}
-                                    </p>
                                   `}
                                 </div>
                               `}
@@ -3967,7 +4324,7 @@
             <main data-canvas-id="progress-section" className="space-y-5 sm:space-y-6">
               <!-- Top 4 KPI Cards -->
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-500">سلسلة المذاكرة</span>
                     <${Flame} className="w-5 h-5" style=${{ color: THEME.accent }} />
@@ -3980,7 +4337,7 @@
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-500">دقة الإجابات</span>
                     <${CheckCircle2} className="w-5 h-5" style=${{ color: THEME.primary }} />
@@ -3993,7 +4350,7 @@
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-500">تغطية المنهج</span>
                     <${BookOpen} className="w-5 h-5" style=${{ color: THEME.primary }} />
@@ -4012,7 +4369,7 @@
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs space-y-1.5">
+                <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-500">امتحانات 25 سؤال</span>
                     <${Trophy} className="w-5 h-5" style=${{ color: THEME.accent }} />
@@ -4130,7 +4487,7 @@
                     (ls) => html`
                       <div
                         key=${ls.name}
-                        className="bg-white rounded-2xl border border-black/[0.08] p-4 shadow-xs flex flex-col justify-between gap-3"
+                        className="app-card bg-white rounded-2xl border p-4 flex flex-col justify-between gap-3"
                       >
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
@@ -4248,7 +4605,7 @@
                         return html`
                           <div
                             key=${it.index_}
-                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-4 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                            className="app-card bg-white rounded-2xl border p-4 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-2.5">
                               <div className="flex items-center justify-between gap-2">
@@ -4373,7 +4730,7 @@
                         (it) => html`
                           <div
                             key=${it.index_}
-                            className="bg-white rounded-2xl border border-black/[0.09] shadow-xs p-5 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                            className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-3">
                               <div className="flex items-center justify-between gap-2">
@@ -4470,15 +4827,28 @@
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">المعنى المعتمد بالعربية *</label>
-                    <input
-                      type="text"
-                      required
-                      value=${formState.arabic}
-                      onChange=${(e) => setFormState({ ...formState, arabic: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">المعنى المعتمد بالعربية *</label>
+                      <input
+                        type="text"
+                        required
+                        value=${formState.arabic}
+                        onChange=${(e) => setFormState({ ...formState, arabic: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-slate-700">المعنى بالإنجليزية (EN)</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="e.g. apple"
+                        value=${formState.english}
+                        onChange=${(e) => setFormState({ ...formState, english: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -4760,7 +5130,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.15'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.16'})</span>
                   </button>
 
                   <button

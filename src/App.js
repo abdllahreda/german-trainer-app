@@ -5429,9 +5429,6 @@
                             isRevealed &&
                             html`
                               <div dir="rtl" className="mt-2 sm:mt-0 sm:px-3 sm:pb-2.5 pt-1.5 border-t border-black/[0.06] text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1 text-right">
-                                <span className="text-[11px] font-semibold" style=${{ color: THEME.primary }}>
-                                  ${it.category} • ${shortLesson}
-                                </span>
                                 ${it.notes && html`<span className="font-medium text-slate-800">${it.notes}</span>`}
                                 ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
                                 ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
@@ -5694,9 +5691,6 @@
                               hasExtraDetails &&
                               html`
                                 <div className="space-y-1 pt-0.5">
-                                  <div className="text-[10px] font-semibold" style=${{ color: THEME.primary }}>
-                                    ${it.category} • ${shortLesson}
-                                  </div>
                                   ${it.notes &&
                                   html`
                                     <p className="text-xs text-slate-700 bg-slate-50 p-2 rounded-lg leading-relaxed">
@@ -6547,7 +6541,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.20'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.21'})</span>
                   </button>
 
                   <button

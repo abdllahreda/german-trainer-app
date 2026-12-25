@@ -483,6 +483,8 @@
     const [summaryViewMode, setSummaryViewMode] = useState('cards'); // 'cards' | 'list'
     const [activeNotePopover, setActiveNotePopover] = useState(null); // { idx, flipUp, alignRight, pinned }
     const [quizMetaPopover, setQuizMetaPopover] = useState(null); // { flipUp, alignRight, pinned }
+    const [optionInfoPopover, setOptionInfoPopover] = useState(null); // { key, flipUp, alignRight, pinned }
+    const [deckItemsVersion, setDeckItemsVersion] = useState(0);
 
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -839,10 +841,37 @@
       });
     }, [mistakeEntries, mistakeStatusFilter, mistakeLessonFilter, mistakeSearch, mistakeSort]);
 
-    // Build quiz pool
+    // Keep latest items in a ref so active quiz sessions are NEVER reshuffled mid-quiz by background sync
+    const latestItemsRef = useRef(items);
+    latestItemsRef.current = items;
+
+    const isQuizSessionActive =
+      activeTab === 'quiz' &&
+      !examFinished &&
+      (quizStats.total > 0 ||
+        currentQuestionIndex > 0 ||
+        selectedAnswer !== null ||
+        tfFollowUpActive ||
+        builtTokens.length > 0 ||
+        Boolean(writingInput.trim()));
+
+    // Expose active quiz flag so Service Worker updates hold reload until user finishes
+    useEffect(() => {
+      window.__QUIZ_IN_PROGRESS__ = isQuizSessionActive;
+    }, [isQuizSessionActive]);
+
+    // Refresh quiz deck on data updates ONLY when user is NOT mid-quiz
+    useEffect(() => {
+      if (!isQuizSessionActive) {
+        setDeckItemsVersion((v) => v + 1);
+      }
+    }, [items]);
+
+    // Build quiz pool (frozen during an active quiz session; updates cleanly on reset/filter/next session)
     const quizQuestions = useMemo(() => {
+      const deckItems = latestItemsRef.current;
       const sessionKeySet = quizFormat === 'mistakes' ? new Set(mistakesSessionKeys) : null;
-      const pool = items.filter((it) => {
+      const pool = deckItems.filter((it) => {
         if (quizFormat === 'mistakes') {
           if (!sessionKeySet || sessionKeySet.size === 0) return false;
           if (!sessionKeySet.has(window.MistakeBank.getItemKey(it))) return false;
@@ -859,7 +888,7 @@
       if (quizQuestionType === 'الكل' || quizQuestionType === 'meaning') {
         const meaningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of meaningPool) {
-          const validOthers = items.filter(
+          const validOthers = deckItems.filter(
             (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
           );
           const sameCategorySameType = shuffleArray(
@@ -883,7 +912,7 @@
           }
 
           if (distractors.length >= 3) {
-            const optionItemsByArabic = {};
+            const optionItemsByArabic = { [it.arabic]: it };
             for (const d of distractors) optionItemsByArabic[d.arabic] = d;
             candidates.push({
               id: `m-${it.index_}-${quizSeed}`,
@@ -955,7 +984,7 @@
           let proposedItem = null;
           if (!makeTrue) {
             const others = shuffleArray(
-              items.filter(
+              deckItems.filter(
                 (o) =>
                   o.index_ !== it.index_ &&
                   o.arabic &&
@@ -965,7 +994,7 @@
               )
             );
             const fallback = shuffleArray(
-              items.filter(
+              deckItems.filter(
                 (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
               )
             );
@@ -975,9 +1004,9 @@
             proposedItem = picked;
           }
           let correctionOptions = [];
-          const optionItemsByArabic = {};
+          const optionItemsByArabic = { [it.arabic]: it };
           if (!makeTrue) {
-            const validOthers = items.filter(
+            const validOthers = deckItems.filter(
               (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
             );
             const sameType = shuffleArray(validOthers.filter((o) => o.isSentence === it.isSentence));
@@ -1018,7 +1047,7 @@
         );
         const allGermanWords = Array.from(
           new Set(
-            items
+            deckItems
               .flatMap((x) =>
                 String(x.german || '')
                   .replace(/[؟?!.,]/g, '')
@@ -1028,6 +1057,12 @@
               .filter((w) => w.length >= 2)
           )
         );
+        const wordLookup = new Map();
+        for (const x of deckItems) {
+          if (!x.german || !x.arabic || x.arabic === '—') continue;
+          const k = x.german.trim().toLowerCase();
+          if (!wordLookup.has(k)) wordLookup.set(k, x);
+        }
 
         for (const it of missingPool) {
           const rawWords = it.german.split(/\s+/).filter(Boolean);
@@ -1047,6 +1082,12 @@
           ).slice(0, 3);
 
           if (distractors.length >= 3) {
+            const opts = shuffleArray([correctWord, ...distractors]);
+            const optionItemsByWord = {};
+            for (const w of opts) {
+              const found = wordLookup.get(w.trim().toLowerCase());
+              if (found) optionItemsByWord[w] = found;
+            }
             candidates.push({
               id: `ms-${it.index_}-${quizSeed}`,
               type: 'missing',
@@ -1054,7 +1095,8 @@
               prompt: 'اختر الكلمة الألمانية المفقودة لإكمال الجملة:',
               target: blankedSentence,
               hintArabic: it.arabic,
-              options: shuffleArray([correctWord, ...distractors]),
+              options: opts,
+              optionItemsByWord,
               correctAnswer: correctWord,
             });
           }
@@ -1065,7 +1107,7 @@
       if (quizQuestionType === 'الكل' || quizQuestionType === 'listening') {
         const listeningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of listeningPool) {
-          const validOthers = items.filter(
+          const validOthers = deckItems.filter(
             (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
           );
           const sameCategorySameType = shuffleArray(
@@ -1089,7 +1131,7 @@
           }
 
           if (distractors.length >= 3) {
-            const optionItemsByArabic = {};
+            const optionItemsByArabic = { [it.arabic]: it };
             for (const d of distractors) optionItemsByArabic[d.arabic] = d;
             candidates.push({
               id: `l-${it.index_}-${quizSeed}`,
@@ -1128,7 +1170,7 @@
       const shuffled = shuffleArray(candidates);
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
     }, [
-      items,
+      deckItemsVersion,
       quizFormat,
       mistakesSessionKeys,
       quizQuestionType,
@@ -1452,6 +1494,7 @@
       if (currentQuestionIndex <= 0) return;
       clearPendingSpeech();
       setQuizMetaPopover(null);
+      setOptionInfoPopover(null);
       const targetIdx = currentQuestionIndex - 1;
       const nextSnaps = {
         ...questionSnapshots,
@@ -1466,6 +1509,7 @@
     const handleNextQuestion = () => {
       clearPendingSpeech();
       setQuizMetaPopover(null);
+      setOptionInfoPopover(null);
       const nextSnaps = {
         ...questionSnapshots,
         [currentQuestionIndex]: captureCurrentSnapshot(),
@@ -1505,6 +1549,7 @@
     const handleResetQuiz = () => {
       clearPendingSpeech();
       setQuizMetaPopover(null);
+      setOptionInfoPopover(null);
       if (quizFormat === 'mistakes') {
         setMistakesSessionKeys(activeMistakes.map((m) => m.key));
       }
@@ -1620,21 +1665,23 @@
       return { flipUp, alignRight };
     };
 
-    // Close pinned note / quiz-meta popovers when clicking anywhere outside
+    // Close pinned note / quiz-meta / option-info popovers when clicking anywhere outside
     useEffect(() => {
       if (
         !(activeNotePopover && activeNotePopover.pinned) &&
-        !(quizMetaPopover && quizMetaPopover.pinned)
+        !(quizMetaPopover && quizMetaPopover.pinned) &&
+        !(optionInfoPopover && optionInfoPopover.pinned)
       ) {
         return;
       }
       const onDocClick = () => {
         setActiveNotePopover(null);
         setQuizMetaPopover(null);
+        setOptionInfoPopover(null);
       };
       document.addEventListener('click', onDocClick);
       return () => document.removeEventListener('click', onDocClick);
-    }, [activeNotePopover, quizMetaPopover]);
+    }, [activeNotePopover, quizMetaPopover, optionInfoPopover]);
 
     const handleImportFile = (e) => {
       const file = e.target.files && e.target.files[0];
@@ -2005,6 +2052,140 @@
       setQuizSeed((s) => s + 1);
       setActiveTab('quiz');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // Fast lookup map for individual German words (used for post-answer word-by-word ⓘ popovers)
+    const vocabWordLookup = useMemo(() => {
+      const map = new Map();
+      for (const x of items) {
+        if (!x.german || !x.arabic || x.arabic === '—') continue;
+        const clean = x.german.replace(/[؟?!.,]/g, '').trim().toLowerCase();
+        if (!clean || clean.includes(' ')) continue;
+        if (!map.has(clean)) map.set(clean, x);
+      }
+      return map;
+    }, [items]);
+
+    // Compact floating Info (ⓘ) trigger rendered AFTER answering (options, sentence words, proposed meaning)
+    const renderOptionInfoTrigger = (optKey, optItem, positionClass, inline = false) => {
+      if (!optItem) return null;
+      const isOpen = optionInfoPopover && optionInfoPopover.key === optKey;
+      const optArtStyle = getArticleStyle(optItem.articleKey, isDark);
+      const wrapClass = inline
+        ? `relative inline-flex items-center shrink-0 ${isOpen ? 'z-40' : 'z-10'}`
+        : `absolute top-1/2 -translate-y-1/2 ${positionClass} ${isOpen ? 'z-40' : 'z-10'}`;
+      return html`
+        <div
+          className=${wrapClass}
+          onMouseEnter=${(e) => {
+            const pos = computePopoverPlacement(e.currentTarget);
+            setOptionInfoPopover((prev) =>
+              prev && prev.key === optKey && prev.pinned ? prev : { key: optKey, ...pos, pinned: false }
+            );
+          }}
+          onMouseLeave=${() => {
+            setOptionInfoPopover((prev) => (prev && prev.key === optKey && !prev.pinned ? null : prev));
+          }}
+        >
+          <button
+            type="button"
+            onClick=${(e) => {
+              e.stopPropagation();
+              const pos = computePopoverPlacement(e.currentTarget);
+              setOptionInfoPopover((prev) =>
+                prev && prev.key === optKey && prev.pinned ? null : { key: optKey, ...pos, pinned: true }
+              );
+            }}
+            style=${
+              isOpen
+                ? {
+                    backgroundColor: '#0284C7',
+                    color: '#FFFFFF',
+                    borderColor: '#0284C7',
+                  }
+                : {
+                    backgroundColor: 'transparent',
+                    color: isDark ? '#6FAFD4' : '#4B8CB8',
+                    borderColor: 'transparent',
+                    '--note-hover-bg': isDark ? 'rgba(56, 189, 248, 0.22)' : '#E0F2FE',
+                    '--note-hover-border': isDark ? 'rgba(125, 211, 252, 0.38)' : 'rgba(2, 132, 199, 0.3)',
+                    '--note-hover-color': isDark ? '#7DD3FC' : '#0369A1',
+                  }
+            }
+            className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
+              isOpen ? 'is-open' : ''
+            }`}
+            aria-label="عرض ترجمة ونطق هذا الخيار"
+            title="عرض تفاصيل هذا الخيار"
+          >
+            <${Info} className="w-3.5 h-3.5" />
+          </button>
+
+          ${isOpen &&
+          html`
+            <div
+              dir="rtl"
+              onClick=${(e) => e.stopPropagation()}
+              style=${{
+                backgroundColor: THEME.card,
+                borderColor: isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7',
+              }}
+              className=${`note-floating-popover absolute ${
+                optionInfoPopover.alignRight ? 'right-0' : 'left-0'
+              } ${
+                optionInfoPopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+              } z-50 w-64 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+            >
+              <div dir="ltr" className="flex items-start justify-between gap-2 pb-1.5 border-b border-black/[0.08]">
+                <div className="flex items-start gap-2 min-w-0 flex-1 text-left">
+                  <button
+                    type="button"
+                    onClick=${() =>
+                      speakGerman(`${optItem.articleKey ? `${optItem.articleKey} ` : ''}${optItem.german}`)
+                    }
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
+                    title="استماع للنطق بالألمانية"
+                  >
+                    <${Volume2} className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-slate-900 leading-snug">
+                      ${optItem.articleKey &&
+                      html`
+                        <span style=${{ color: optArtStyle.fg }} className="font-bold mr-1">
+                          ${optItem.articleKey}
+                        </span>
+                      `}
+                      ${optItem.german}
+                    </div>
+                    ${optItem.english &&
+                    html`<div className="text-[11px] font-medium text-slate-500 leading-snug">${optItem.english}</div>`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick=${() => setOptionInfoPopover(null)}
+                  className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
+                  title="إغلاق"
+                >
+                  <${X} className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="text-sm font-bold text-teal-800 leading-snug">${optItem.arabic}</div>
+              ${optItem.ipa &&
+              html`
+                <div
+                  dir="rtl"
+                  className="text-xs font-semibold text-teal-900 bg-teal-50/75 border border-teal-100 px-2 py-1 rounded-lg"
+                >
+                  ${renderPhoneticText(optItem.ipa)}
+                </div>
+              `}
+            </div>
+          `}
+        </div>
+      `;
     };
 
     const tabs = [
@@ -2546,7 +2727,7 @@
                                 </div>
                               `}
                             </div>
-                            <p className="text-xs sm:text-sm font-bold text-slate-700 leading-snug">
+                            <p className="text-sm sm:text-base font-bold text-slate-800 leading-snug">
                               ${currentQuestion.prompt}
                             </p>
                           </div>
@@ -2719,8 +2900,16 @@
                               `}
                           ${currentQuestion.proposedMeaning &&
                           html`
-                            <div className="mt-2.5 inline-block px-3.5 py-1.5 rounded-xl bg-white/85 border border-black/[0.08] text-sm sm:text-base font-bold text-teal-900">
-                              المعنى المقترح: ${currentQuestion.proposedMeaning}
+                            <div className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/85 border border-black/[0.08] text-sm sm:text-base font-bold text-teal-900">
+                              <span>المعنى المقترح: ${currentQuestion.proposedMeaning}</span>
+                              ${selectedAnswer !== null &&
+                              currentQuestion.proposedItem &&
+                              renderOptionInfoTrigger(
+                                `proposed-${currentQuestion.id}`,
+                                currentQuestion.proposedItem,
+                                '',
+                                true
+                              )}
                             </div>
                           `}
                           ${currentQuestion.hintArabic &&
@@ -2777,20 +2966,36 @@
                                 };
                               }
 
+                              const optItem =
+                                selectedAnswer !== null
+                                  ? currentQuestion.type === 'meaning' || currentQuestion.type === 'listening'
+                                    ? currentQuestion.optionItemsByArabic && currentQuestion.optionItemsByArabic[opt]
+                                    : currentQuestion.type === 'missing'
+                                    ? currentQuestion.optionItemsByWord && currentQuestion.optionItemsByWord[opt]
+                                    : null
+                                  : null;
+                              const optKey = `main-${currentQuestion.id}-${opt}`;
+                              const isOptInfoOpen = optionInfoPopover && optionInfoPopover.key === optKey;
+                              const isLtrOpt =
+                                currentQuestion.type === 'article' || currentQuestion.type === 'missing';
+
                               return html`
-                                <button
-                                  key=${opt}
-                                  type="button"
-                                  disabled=${selectedAnswer !== null || tfFollowUpActive}
-                                  onClick=${() => handleSelectOption(opt)}
-                                  style=${btnStyle}
-                                  dir=${currentQuestion.type === 'article' || currentQuestion.type === 'missing'
-                                    ? 'ltr'
-                                    : 'rtl'}
-                                  className="py-2.5 px-3 sm:p-3.5 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
-                                >
-                                  <span>${opt}</span>
-                                </button>
+                                <div key=${opt} className=${`relative ${isOptInfoOpen ? 'z-30' : ''}`}>
+                                  <button
+                                    type="button"
+                                    disabled=${selectedAnswer !== null || tfFollowUpActive}
+                                    onClick=${() => handleSelectOption(opt)}
+                                    style=${btnStyle}
+                                    dir=${isLtrOpt ? 'ltr' : 'rtl'}
+                                    className=${`w-full py-2.5 sm:py-3.5 ${
+                                      optItem ? 'px-9 sm:px-10' : 'px-3 sm:px-3.5'
+                                    } rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center`}
+                                  >
+                                    <span>${opt}</span>
+                                  </button>
+                                  ${optItem &&
+                                  renderOptionInfoTrigger(optKey, optItem, isLtrOpt ? 'right-2' : 'left-2')}
+                                </div>
                               `;
                             })}
                           </div>
@@ -2829,18 +3034,29 @@
                                   }
                                 }
 
+                                const optItem =
+                                  tfFollowUpAnswer !== null && currentQuestion.optionItemsByArabic
+                                    ? currentQuestion.optionItemsByArabic[opt]
+                                    : null;
+                                const optKey = `tf-${currentQuestion.id}-${opt}`;
+                                const isOptInfoOpen = optionInfoPopover && optionInfoPopover.key === optKey;
+
                                 return html`
-                                  <button
-                                    key=${opt}
-                                    type="button"
-                                    disabled=${tfFollowUpAnswer !== null}
-                                    onClick=${() => handleSelectTfCorrection(opt)}
-                                    style=${btnStyle}
-                                    dir="rtl"
-                                    className="p-3.5 sm:p-4 rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center"
-                                  >
-                                    <span>${opt}</span>
-                                  </button>
+                                  <div key=${opt} className=${`relative ${isOptInfoOpen ? 'z-30' : ''}`}>
+                                    <button
+                                      type="button"
+                                      disabled=${tfFollowUpAnswer !== null}
+                                      onClick=${() => handleSelectTfCorrection(opt)}
+                                      style=${btnStyle}
+                                      dir="rtl"
+                                      className=${`w-full py-3.5 sm:py-4 ${
+                                        optItem ? 'px-9 sm:px-10' : 'px-3.5 sm:px-4'
+                                      } rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center`}
+                                    >
+                                      <span>${opt}</span>
+                                    </button>
+                                    ${optItem && renderOptionInfoTrigger(optKey, optItem, 'left-2')}
+                                  </div>
                                 `;
                               })}
                             </div>
@@ -2882,21 +3098,32 @@
                             <div dir="ltr" className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
                               ${currentQuestion.tokens.map((t) => {
                                 const used = builtTokens.some((b) => b.id === t.id);
+                                const cleanTok = String(t.text || '').replace(/[؟?!.,]/g, '').trim().toLowerCase();
+                                const tokItem = selectedAnswer !== null ? vocabWordLookup.get(cleanTok) || null : null;
+                                const tokKey = `sent-${currentQuestion.id}-${t.id}`;
+                                const isTokOpen = optionInfoPopover && optionInfoPopover.key === tokKey;
                                 return html`
-                                  <button
+                                  <div
                                     key=${t.id}
-                                    type="button"
-                                    disabled=${selectedAnswer !== null}
-                                    onClick=${() => handleToggleToken(t)}
-                                    className=${`px-3 py-1.5 rounded-xl border text-sm font-bold transition-all ${
-                                      used
-                                        ? 'bg-teal-50 border-teal-500 text-teal-800 ring-1 ring-teal-300 shadow-xs'
-                                        : 'bg-white border-black/[0.15] hover:border-teal-600 shadow-xs'
-                                    }`}
-                                    title=${used ? 'اضغط لإلغاء التحديد' : 'اضغط لإضافة الكلمة'}
+                                    className=${`relative inline-flex items-center ${isTokOpen ? 'z-30' : ''}`}
                                   >
-                                    <span>${t.text}</span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      disabled=${selectedAnswer !== null}
+                                      onClick=${() => handleToggleToken(t)}
+                                      className=${`py-1.5 ${
+                                        tokItem ? 'pl-3 pr-8' : 'px-3'
+                                      } rounded-xl border text-sm font-bold transition-all ${
+                                        used
+                                          ? 'bg-teal-50 border-teal-500 text-teal-800 ring-1 ring-teal-300 shadow-xs'
+                                          : 'bg-white border-black/[0.15] hover:border-teal-600 shadow-xs'
+                                      }`}
+                                      title=${used ? 'اضغط لإلغاء التحديد' : 'اضغط لإضافة الكلمة'}
+                                    >
+                                      <span>${t.text}</span>
+                                    </button>
+                                    ${tokItem && renderOptionInfoTrigger(tokKey, tokItem, 'right-1')}
+                                  </div>
                                 `;
                               })}
                             </div>
@@ -3217,6 +3444,16 @@
                                   <span dir="rtl" className="text-base sm:text-xl font-bold text-teal-900 tracking-wide">
                                     ${renderPhoneticText(currentQuestion.item.ipa)}
                                   </span>
+                                  ${currentQuestion.item.english &&
+                                  html`
+                                    <span
+                                      dir="ltr"
+                                      style=${{ backgroundColor: THEME.card }}
+                                      className="px-2 py-0.5 rounded-lg border border-black/[0.08] text-xs font-semibold text-slate-600"
+                                    >
+                                      EN: ${currentQuestion.item.english}
+                                    </span>
+                                  `}
                                 </div>
                                 <button
                                   type="button"
@@ -3231,6 +3468,50 @@
                                   <span>استمع</span>
                                 </button>
                               </div>
+
+                              <!-- Word-by-word ⓘ breakdown for multi-word sentences after answering -->
+                              ${(() => {
+                                const rawWords = String(currentQuestion.item.german || '')
+                                  .split(/\s+/)
+                                  .map((w) => w.replace(/[؟?!.,]/g, '').trim())
+                                  .filter((w) => w.length >= 2);
+                                if (rawWords.length < 2) return null;
+                                const seen = new Set();
+                                const matchedWords = [];
+                                for (const w of rawWords) {
+                                  const key = w.toLowerCase();
+                                  if (seen.has(key)) continue;
+                                  const found = vocabWordLookup.get(key);
+                                  if (found && found.index_ !== currentQuestion.item.index_) {
+                                    seen.add(key);
+                                    matchedWords.push({ word: w, item: found });
+                                  }
+                                }
+                                if (matchedWords.length === 0) return null;
+                                return html`
+                                  <div className="flex items-center flex-wrap gap-1.5 text-xs bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl">
+                                    <span className="font-bold text-slate-600 ml-1">مفردات داخل الجملة:</span>
+                                    <div dir="ltr" className="flex items-center flex-wrap gap-1.5">
+                                      ${matchedWords.map((mw) => {
+                                        const wKey = `fbword-${currentQuestion.id}-${mw.word.toLowerCase()}`;
+                                        const isWOpen = optionInfoPopover && optionInfoPopover.key === wKey;
+                                        return html`
+                                          <span
+                                            key=${wKey}
+                                            style=${{ backgroundColor: THEME.card }}
+                                            className=${`relative inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-black/[0.1] font-semibold text-slate-800 ${
+                                              isWOpen ? 'z-30' : ''
+                                            }`}
+                                          >
+                                            <span>${mw.word}</span>
+                                            ${renderOptionInfoTrigger(wKey, mw.item, '', true)}
+                                          </span>
+                                        `;
+                                      })}
+                                    </div>
+                                  </div>
+                                `;
+                              })()}
 
                               ${(currentQuestion.item.sheetPron || currentQuestion.item.sheetMeaning) &&
                               html`
@@ -5568,7 +5849,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.17'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.18'})</span>
                   </button>
 
                   <button
@@ -5684,7 +5965,14 @@
       };
     });
     const [shellToast, setShellToast] = useState(null);
+    const [pendingAppUpdate, setPendingAppUpdate] = useState(() => Boolean(window.__PENDING_APP_UPDATE__));
     const lastSyncAttemptRef = useRef(0);
+
+    useEffect(() => {
+      const onUpdateReady = () => setPendingAppUpdate(true);
+      window.addEventListener('app-update-available', onUpdateReady);
+      return () => window.removeEventListener('app-update-available', onUpdateReady);
+    }, []);
     const mistakesSaveTimerRef = useRef(null);
     const datasetRef = useRef(dataset);
     const mistakesRef = useRef(mistakesMap);
@@ -5798,9 +6086,12 @@
 
         const prevCount = countVocabRows(datasetRef.current);
         const nextCount = countVocabRows(mergedSheets);
+        const sheetsChanged = JSON.stringify(mergedSheets) !== JSON.stringify(datasetRef.current);
 
-        setDataset(mergedSheets);
-        window.AppStorage.saveData(mergedSheets);
+        if (sheetsChanged) {
+          setDataset(mergedSheets);
+          window.AppStorage.saveData(mergedSheets);
+        }
 
         let needPushProgress = false;
         let finalMistakes = mistakesRef.current;
@@ -5809,16 +6100,20 @@
         if (cloudMistakes !== null) {
           const mRes = window.SheetSync.mergeMistakes(cloudMistakes, mistakesRef.current);
           finalMistakes = mRes.merged;
-          setMistakesMapState(finalMistakes);
-          window.AppStorage.saveMistakes(finalMistakes);
+          if (JSON.stringify(finalMistakes) !== JSON.stringify(mistakesRef.current)) {
+            setMistakesMapState(finalMistakes);
+            window.AppStorage.saveMistakes(finalMistakes);
+          }
           if (mRes.localHadExtra) needPushProgress = true;
         }
 
         if (cloudExams !== null) {
           const eRes = window.SheetSync.mergeExamHistory(cloudExams, examsRef.current);
           finalExams = eRes.merged;
-          setExamHistoryState(finalExams);
-          window.AppStorage.saveExamHistory(finalExams);
+          if (JSON.stringify(finalExams) !== JSON.stringify(examsRef.current)) {
+            setExamHistoryState(finalExams);
+            window.AppStorage.saveExamHistory(finalExams);
+          }
           if (eRes.localHadExtra) needPushProgress = true;
         }
 
@@ -5899,7 +6194,7 @@
       syncFromSheet(true);
 
       const onVisibility = () => {
-        if (document.visibilityState === 'visible' && Date.now() - lastSyncAttemptRef.current > 60000) {
+        if (document.visibilityState === 'visible' && Date.now() - lastSyncAttemptRef.current > 300000) {
           syncFromSheet(true);
         }
       };
@@ -6025,6 +6320,32 @@
           >
             <${CheckCircle2} className="w-4 h-4 text-emerald-200" />
             <span>${shellToast}</span>
+          </div>
+        `}
+        ${pendingAppUpdate &&
+        html`
+          <div
+            style=${{ backgroundColor: activeTheme.fg, color: activeTheme.card }}
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-xl border border-black/10 flex items-center gap-3 text-xs sm:text-sm font-semibold max-w-[92vw]"
+          >
+            <span className="truncate">يتوفر تحديث جديد للتطبيق</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick=${() => window.location.reload()}
+                style=${{ backgroundColor: activeTheme.primary, color: '#FFFFFF' }}
+                className="px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap"
+              >
+                تحديث الآن
+              </button>
+              <button
+                type="button"
+                onClick=${() => setPendingAppUpdate(false)}
+                className="px-2 py-1 rounded-xl text-xs opacity-75 hover:opacity-100 whitespace-nowrap"
+              >
+                لاحقاً
+              </button>
+            </div>
           </div>
         `}
         <${App}

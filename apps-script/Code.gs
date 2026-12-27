@@ -223,6 +223,7 @@ function getOrCreateVideosSheet(ss) {
       'تاريخ الإضافة',
       'آخر تحديث',
       'الفصول (JSON)',
+      'الدروس المرتبطة (JSON)',
     ];
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.getRange(1, 1, 1, headers.length)
@@ -253,6 +254,15 @@ function readVideosList(ss) {
       const parsedCh = JSON.parse(String(r[12] || '[]'));
       if (Array.isArray(parsedCh)) chapters = parsedCh;
     } catch (e) {}
+    let linkedLessons = [];
+    try {
+      const parsedLinked = JSON.parse(String(r[13] || '[]'));
+      if (Array.isArray(parsedLinked)) linkedLessons = parsedLinked;
+    } catch (e) {}
+    const legacyLesson = String(r[8] || 'عام');
+    if (linkedLessons.length === 0 && legacyLesson && legacyLesson !== 'عام') {
+      linkedLessons = [legacyLesson];
+    }
     list.push({
       id,
       kind: String(r[1] || 'video'),
@@ -262,7 +272,8 @@ function readVideosList(ss) {
       videoId: String(r[5] || '') || null,
       playlistId: String(r[6] || '') || null,
       thumbnail: String(r[7] || ''),
-      lesson: String(r[8] || 'عام'),
+      lesson: legacyLesson,
+      linkedLessons,
       notes,
       chapters,
       addedAt: String(r[10] || ''),
@@ -274,13 +285,16 @@ function readVideosList(ss) {
 
 function writeVideosList(ss, videos) {
   const sh = getOrCreateVideosSheet(ss);
-  // Ensure header column 13 exists on already-created sheets
+  // Ensure header columns 13 & 14 exist on already-created sheets
   if (sh.getLastColumn() < 13) {
     sh.getRange(1, 13).setValue('الفصول (JSON)').setBackground('#3D8C80').setFontColor('#FFFFFF').setFontWeight('bold');
   }
+  if (sh.getLastColumn() < 14) {
+    sh.getRange(1, 14).setValue('الدروس المرتبطة (JSON)').setBackground('#3D8C80').setFontColor('#FFFFFF').setFontWeight('bold');
+  }
   const lastRow = sh.getLastRow();
   if (lastRow > 1) {
-    sh.getRange(2, 1, lastRow - 1, 13).clearContent();
+    sh.getRange(2, 1, lastRow - 1, 14).clearContent();
   }
   const list = Array.isArray(videos) ? videos : [];
   if (list.length === 0) return;
@@ -299,8 +313,9 @@ function writeVideosList(ss, videos) {
     String(v.addedAt || ''),
     String(v.updatedAt || ''),
     JSON.stringify(Array.isArray(v.chapters) ? v.chapters : []),
+    JSON.stringify(Array.isArray(v.linkedLessons) ? v.linkedLessons : []),
   ]);
-  sh.getRange(2, 1, rows.length, 13).setValues(rows);
+  sh.getRange(2, 1, rows.length, 14).setValues(rows);
 }
 
 function formatChapterSeconds(totalSec) {

@@ -439,11 +439,34 @@
     });
   }
 
-  function formatMultiFilterLabel(arr, allText) {
+  function getLessonMeta(rawName) {
+    if (window.VideoStudio && typeof window.VideoStudio.parseLessonMeta === 'function') {
+      return window.VideoStudio.parseLessonMeta(rawName);
+    }
+    const raw = String(rawName || '').trim();
+    const cleanName = raw.replace(/\s*\([^)]*\)\s*$/, '').trim() || raw;
+    return {
+      raw,
+      cleanName,
+      hasTimeRange: false,
+      startSeconds: null,
+      endSeconds: null,
+      startLabel: '',
+      endLabel: '',
+      rangeLabel: '',
+    };
+  }
+
+  function cleanLesson(rawName) {
+    return getLessonMeta(rawName).cleanName;
+  }
+
+  function formatMultiFilterLabel(arr, allText, mapFn = null) {
     if (!Array.isArray(arr) || arr.length === 0) return allText;
-    if (arr.length === 1) return arr[0];
-    if (arr.length === 2) return `${arr[0]}، ${arr[1]}`;
-    return `${arr[0]}، ${arr[1]} (+${arr.length - 2})`;
+    const mapped = mapFn ? arr.map(mapFn) : arr;
+    if (mapped.length === 1) return mapped[0];
+    if (mapped.length === 2) return `${mapped[0]}، ${mapped[1]}`;
+    return `${mapped[0]}، ${mapped[1]} (+${mapped.length - 2})`;
   }
 
   // Reusable Multi-Select Dropdown (position: fixed so it NEVER clips inside sticky/scrollable mobile bars)
@@ -1889,7 +1912,7 @@
           {
             id: Date.now(),
             time: nowStr,
-            lesson: formatMultiFilterLabel(quizLessonFilter, 'الكل'),
+            lesson: formatMultiFilterLabel(quizLessonFilter, 'الكل', cleanLesson),
             correct: quizStats.correct,
             total: totalQ,
             percentage: pct,
@@ -2003,9 +2026,16 @@
     const filteredVideos = useMemo(() => {
       const q = videoSearch.trim().toLowerCase();
       return safeVideos.filter((v) => {
-        if (videoLessonFilter !== 'الكل' && (v.lesson || 'عام') !== videoLessonFilter) return false;
+        const linked = window.VideoStudio ? window.VideoStudio.getVideoLinkedLessons(v) : [];
+        if (
+          videoLessonFilter !== 'الكل' &&
+          (v.lesson || 'عام') !== videoLessonFilter &&
+          !linked.includes(videoLessonFilter)
+        ) {
+          return false;
+        }
         if (q) {
-          const hay = `${v.title || ''} ${v.channel || ''} ${v.lesson || ''} ${(v.notes || [])
+          const hay = `${v.title || ''} ${v.channel || ''} ${v.lesson || ''} ${linked.join(' ')} ${(v.notes || [])
             .map((n) => n.text)
             .join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -2013,6 +2043,59 @@
         return true;
       });
     }, [safeVideos, videoSearch, videoLessonFilter]);
+
+    const findVideoForLesson = (rawLesson) => {
+      if (!rawLesson || rawLesson === 'عام' || !window.VideoStudio) return null;
+      return (
+        safeVideos.find((v) => window.VideoStudio.getVideoLinkedLessons(v).includes(rawLesson)) || null
+      );
+    };
+
+    const openVideoAtLesson = (rawLesson) => {
+      const vid = findVideoForLesson(rawLesson);
+      if (!vid) return;
+      const meta = getLessonMeta(rawLesson);
+      const startSec = meta.startSeconds !== null ? meta.startSeconds : 0;
+      if (activeTab === 'videos' && activeVideo && activeVideo.id === vid.id) {
+        handleJumpToTimestamp(startSec);
+        return;
+      }
+      setActiveVideoId(vid.id);
+      setActiveChapterSec(startSec);
+      setChaptersPasteOpen(false);
+      setChaptersStatusMsg('');
+      setVideoStartAt(startSec);
+      setVideoPlayNonce((n) => n + 1);
+      setActiveTab('videos');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const openSummaryForLesson = (rawLesson) => {
+      setSearchQuery('');
+      setSelectedLesson(rawLesson ? [rawLesson] : []);
+      setSelectedCategory([]);
+      setSelectedArticleFilter([]);
+      setActiveTab('summary');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const handleUpdateVideoLinkedLessons = (videoId, nextLinked) => {
+      const arr = Array.isArray(nextLinked) ? nextLinked.filter(Boolean) : [];
+      const nowIso = new Date().toISOString();
+      const summaryLabel =
+        arr.length === 0
+          ? 'عام'
+          : arr.length === 1
+          ? cleanLesson(arr[0])
+          : `${cleanLesson(arr[0])} (${arr.length} دروس)`;
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) =>
+          v.id === videoId
+            ? { ...v, linkedLessons: arr, lesson: summaryLabel, updatedAt: nowIso }
+            : v
+        )
+      );
+    };
 
     const handleAddVideo = async (e) => {
       if (e && e.preventDefault) e.preventDefault();
@@ -2073,7 +2156,8 @@
         title: String(videoTitleInput || '').trim() || (meta && meta.title) || fallbackTitle,
         channel: (meta && meta.channel) || '',
         thumbnail: (meta && meta.thumbnail) || parsed.thumbnail || '',
-        lesson: videoLessonInput || 'عام',
+        lesson: videoLessonInput && videoLessonInput !== 'عام' ? cleanLesson(videoLessonInput) : 'عام',
+        linkedLessons: videoLessonInput && videoLessonInput !== 'عام' ? [videoLessonInput] : [],
         notes: [],
         chapters: autoChapters,
         addedAt: nowIso,
@@ -2665,7 +2749,7 @@
 
     // Reading context label for Layer 1 pinned bar
     const summaryContextLabel = [
-      formatMultiFilterLabel(selectedLesson, 'كل الدروس'),
+      formatMultiFilterLabel(selectedLesson, 'كل الدروس', cleanLesson),
       selectedCategory.length > 0 ? formatMultiFilterLabel(selectedCategory, '') : null,
       selectedArticleFilter.length > 0 ? formatMultiFilterLabel(selectedArticleFilter, '') : null,
       searchQuery.trim() ? `بحث: "${searchQuery.trim()}"` : null,
@@ -3804,7 +3888,7 @@
                     <${MultiSelectDropdown}
                       allLabel=${`كل الدروس (${availableQuizLessons.length})`}
                       selected=${quizLessonFilter}
-                      options=${availableQuizLessons.map((l) => ({ value: l.name, label: l.name, count: l.total }))}
+                      options=${availableQuizLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${(next) => {
                         setQuizLessonFilter(next);
                         setQuestionSnapshots({});
@@ -3928,7 +4012,7 @@
                                       >
                                         #${examHistory.length - idx}
                                       </span>
-                                      <span className="font-medium text-slate-700">${h.lesson}</span>
+                                      <span className="font-medium text-slate-700">${cleanLesson(h.lesson)}</span>
                                       <span className="text-xs text-slate-400">${h.time}</span>
                                     </div>
                                     <div className="flex items-center gap-3 font-mono font-bold">
@@ -4040,10 +4124,33 @@
                                   </div>
                                   <div
                                     style=${{ backgroundColor: THEME.lane }}
-                                    className="text-xs text-slate-700 px-2.5 py-2 rounded-xl space-y-1"
+                                    className="text-xs text-slate-700 px-2.5 py-2 rounded-xl space-y-1.5"
                                   >
-                                    <div><strong>الدرس:</strong> ${currentQuestion.item.lesson}</div>
+                                    <div title=${currentQuestion.item.lesson}>
+                                      <strong>الدرس:</strong> ${cleanLesson(currentQuestion.item.lesson)}
+                                    </div>
                                     <div><strong>التصنيف:</strong> ${currentQuestion.item.category}</div>
+                                    ${(() => {
+                                      const linkedVid = findVideoForLesson(currentQuestion.item.lesson);
+                                      if (!linkedVid) return null;
+                                      const lMeta = getLessonMeta(currentQuestion.item.lesson);
+                                      return html`
+                                        <button
+                                          type="button"
+                                          onClick=${() => {
+                                            setQuizMetaPopover(null);
+                                            openVideoAtLesson(currentQuestion.item.lesson);
+                                          }}
+                                          style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                          className="mt-1 w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-black/[0.08] hover:opacity-90"
+                                        >
+                                          <${Play} className="w-3 h-3" />
+                                          <span>
+                                            شاهد شرح الدرس${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
+                                          </span>
+                                        </button>
+                                      `;
+                                    })()}
                                   </div>
                                 </div>
                               `}
@@ -5255,7 +5362,7 @@
                         className="px-2.5 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
                       >
                         <option value="الكل">كل الدروس</option>
-                        ${mistakeLessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                        ${mistakeLessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                       </select>
 
                       <select
@@ -5280,7 +5387,7 @@
                       : mistakeStatusFilter === 'mastered'
                       ? 'تم إتقانها'
                       : 'الكل'}
-                    ${mistakeLessonFilter !== 'الكل' ? ` • ${mistakeLessonFilter}` : ''}
+                    ${mistakeLessonFilter !== 'الكل' ? ` • ${cleanLesson(mistakeLessonFilter)}` : ''}
                   </span>
                   <span className="mx-1.5 opacity-40">|</span>
                   <span style=${{ color: THEME.primary }}>${filteredMistakes.length} كلمة</span>
@@ -5451,7 +5558,9 @@
                             </div>
 
                             <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-black/[0.06]">
-                              <span className="text-[11px] text-slate-400 truncate">${m.lesson}</span>
+                              <span className="text-[11px] text-slate-400 truncate" title=${m.lesson}>
+                                ${cleanLesson(m.lesson)}
+                              </span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 ${!m.mastered &&
                                 m.liveItem &&
@@ -5630,7 +5739,7 @@
                     <${MultiSelectDropdown}
                       allLabel=${`كل الدروس (${availableLessons.length})`}
                       selected=${selectedLesson}
-                      options=${availableLessons.map((l) => ({ value: l.name, label: l.name, count: l.total }))}
+                      options=${availableLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${setSelectedLesson}
                       theme=${THEME}
                       isDark=${isDark}
@@ -5814,27 +5923,51 @@
                 }`}
               >
                 <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-semibold">
-                  <div className="truncate text-teal-950">
-                    <span>${summaryContextLabel}</span>
-                    <span className="mx-1.5 opacity-40">|</span>
-                    <span style=${{ color: THEME.primary }}>${filteredItems.length} بطاقة</span>
-                    ${flashcardMode && html`<span className="mr-2 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px]">مراجعة سريعة</span>`}
+                  <div className="truncate text-teal-950 flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">${summaryContextLabel}</span>
+                    <span className="opacity-40 shrink-0">|</span>
+                    <span style=${{ color: THEME.primary }} className="shrink-0">${filteredItems.length} بطاقة</span>
+                    ${flashcardMode && html`<span className="mr-1 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] shrink-0">مراجعة سريعة</span>`}
                   </div>
-                  ${hasSummaryFilters &&
-                  html`
-                    <button
-                      type="button"
-                      onClick=${() => {
-                        setSearchQuery('');
-                        setSelectedLesson([]);
-                        setSelectedCategory([]);
-                        setSelectedArticleFilter([]);
-                      }}
-                      className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
-                    >
-                      مسح الفلاتر
-                    </button>
-                  `}
+                  <div className="flex items-center gap-2 shrink-0">
+                    ${selectedLesson.length === 1 &&
+                    (() => {
+                      const rawL = selectedLesson[0];
+                      const linkedVid = findVideoForLesson(rawL);
+                      if (!linkedVid) return null;
+                      const lMeta = getLessonMeta(rawL);
+                      return html`
+                        <button
+                          type="button"
+                          data-canvas-id="summary-watch-lesson-btn"
+                          onClick=${() => openVideoAtLesson(rawL)}
+                          style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shadow-xs hover:opacity-95 whitespace-nowrap"
+                          title=${`فتح فيديو "${linkedVid.title}" على بداية ${cleanLesson(rawL)}`}
+                        >
+                          <${Play} className="w-3 h-3" />
+                          <span>
+                            شاهد في الفيديو${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
+                          </span>
+                        </button>
+                      `;
+                    })()}
+                    ${hasSummaryFilters &&
+                    html`
+                      <button
+                        type="button"
+                        onClick=${() => {
+                          setSearchQuery('');
+                          setSelectedLesson([]);
+                          setSelectedCategory([]);
+                          setSelectedArticleFilter([]);
+                        }}
+                        className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
+                      >
+                        مسح الفلاتر
+                      </button>
+                    `}
+                  </div>
                 </div>
 
                 ${summaryViewMode === 'list' &&
@@ -6864,7 +6997,9 @@
                       >
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-bold text-slate-900 truncate">${ls.name}</h3>
+                            <h3 className="text-sm font-bold text-slate-900 truncate" title=${ls.name}>
+                              ${cleanLesson(ls.name)}
+                            </h3>
                             ${ls.mistakes > 0 &&
                             html`
                               <span
@@ -6892,18 +7027,37 @@
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-xs">
-                          <span className="text-slate-500">
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-black/[0.06] text-xs">
+                          <span className="text-slate-500 truncate">
                             ${ls.accPct !== null ? `الدقة: ${ls.accPct}%` : 'لم يُختبر بعد'}
                           </span>
-                          <button
-                            type="button"
-                            onClick=${() => startFilteredQuiz({ lesson: ls.name })}
-                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                            className="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
-                          >
-                            اختبر هذا الدرس
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            ${(() => {
+                              const linkedVid = findVideoForLesson(ls.name);
+                              if (!linkedVid) return null;
+                              const lMeta = getLessonMeta(ls.name);
+                              return html`
+                                <button
+                                  type="button"
+                                  onClick=${() => openVideoAtLesson(ls.name)}
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
+                                  title=${`مشاهدة ${cleanLesson(ls.name)} في الفيديو${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}`}
+                                >
+                                  <${Play} className="w-3 h-3" style=${{ color: THEME.primary }} />
+                                  <span>فيديو</span>
+                                </button>
+                              `;
+                            })()}
+                            <button
+                              type="button"
+                              onClick=${() => startFilteredQuiz({ lesson: ls.name })}
+                              style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
+                            >
+                              اختبر هذا الدرس
+                            </button>
+                          </div>
                         </div>
                       </div>
                     `
@@ -7076,7 +7230,7 @@
                       className="px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-sm font-medium max-w-full"
                     >
                       <option value="الكل">كل الأقسام والدروس (${linguisticNotes.length})</option>
-                      ${notesLessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                      ${notesLessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                     </select>
                   </div>
 
@@ -7088,7 +7242,7 @@
 
               <!-- Reading Context Layer -->
               <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-teal-950">
-                <span className="truncate">فوائد وتصويبات لغوية • ${notesLesson}</span>
+                <span className="truncate">فوائد وتصويبات لغوية • ${notesLesson === 'الكل' ? 'الكل' : cleanLesson(notesLesson)}</span>
                 <span style=${{ color: THEME.primary }}>${filteredNotes.length} فائدة</span>
               </div>
 
@@ -7112,8 +7266,9 @@
                                 <span
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                   className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                  title=${it.lesson}
                                 >
-                                  ${it.lesson}
+                                  ${cleanLesson(it.lesson)}
                                 </span>
                               </div>
 
@@ -7227,7 +7382,7 @@
                       className="sm:col-span-2 px-2.5 py-2 rounded-xl border border-black/[0.14] text-sm font-medium bg-white"
                     >
                       <option value="عام">عام</option>
-                      ${lessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                      ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                     </select>
                     <button
                       type="submit"
@@ -7302,12 +7457,25 @@
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                                      <span
-                                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                        className="px-2 py-0.5 rounded-full text-[11px] font-bold"
-                                      >
-                                        ${activeVideo.lesson || 'عام'}
-                                      </span>
+                                      ${(() => {
+                                        const linkedArr = window.VideoStudio
+                                          ? window.VideoStudio.getVideoLinkedLessons(activeVideo)
+                                          : [];
+                                        const badgeLabel =
+                                          linkedArr.length > 1
+                                            ? `${linkedArr.length} دروس مرتبطة`
+                                            : linkedArr.length === 1
+                                            ? cleanLesson(linkedArr[0])
+                                            : cleanLesson(activeVideo.lesson || 'عام');
+                                        return html`
+                                          <span
+                                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                            className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                          >
+                                            ${badgeLabel}
+                                          </span>
+                                        `;
+                                      })()}
                                       ${activeVideo.playlistId &&
                                       html`
                                         <span
@@ -7364,6 +7532,155 @@
                                 </div>
                               </div>
                             </div>
+
+                            <!-- Linked Curriculum Lessons for This Video (Auto-Parsed Timestamps + Vocab & Quiz Shortcuts) -->
+                            ${(() => {
+                              const linkedRaw = window.VideoStudio
+                                ? window.VideoStudio.getVideoLinkedLessons(activeVideo)
+                                : [];
+                              const orderedLinked = lessons
+                                .filter((l) => linkedRaw.includes(l))
+                                .concat(linkedRaw.filter((l) => !lessons.includes(l)));
+                              const timedLessons = lessons.filter((l) => getLessonMeta(l).hasTimeRange);
+
+                              return html`
+                                <div
+                                  data-canvas-id="video-linked-lessons-card"
+                                  className="app-card bg-white rounded-2xl border p-4 space-y-3"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-sm font-bold flex items-center gap-1.5">
+                                      <${BookOpen} className="w-4 h-4" style=${{ color: THEME.primary }} />
+                                      <span>
+                                        دروس المنهج في هذا الفيديو${orderedLinked.length > 0 ? ` (${orderedLinked.length})` : ''}
+                                      </span>
+                                    </h4>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <${MultiSelectDropdown}
+                                        allLabel="ربط دروس بهذا الفيديو"
+                                        selected=${linkedRaw}
+                                        options=${lessons.map((l) => ({
+                                          value: l,
+                                          label: cleanLesson(l),
+                                        }))}
+                                        onChange=${(next) => handleUpdateVideoLinkedLessons(activeVideo.id, next)}
+                                        theme=${THEME}
+                                        isDark=${isDark}
+                                        maxWidthClass="max-w-[180px]"
+                                      />
+                                      ${timedLessons.length > 0 &&
+                                      orderedLinked.length < timedLessons.length &&
+                                      html`
+                                        <button
+                                          type="button"
+                                          data-canvas-id="video-link-all-lessons-btn"
+                                          onClick=${() => {
+                                            handleUpdateVideoLinkedLessons(activeVideo.id, timedLessons);
+                                            showToast(`تم ربط ${timedLessons.length} دروس بهذا الفيديو تلقائياً ✓`);
+                                          }}
+                                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold hover:opacity-90 whitespace-nowrap"
+                                        >
+                                          ربط كل الدروس (${timedLessons.length})
+                                        </button>
+                                      `}
+                                    </div>
+                                  </div>
+
+                                  ${orderedLinked.length > 0
+                                    ? html`
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pl-0.5">
+                                          ${orderedLinked.map((rawL) => {
+                                            const meta = getLessonMeta(rawL);
+                                            const hasSec = meta.startSeconds !== null;
+                                            const isActiveL = hasSec && activeChapterSec === meta.startSeconds;
+                                            return html`
+                                              <div
+                                                key=${rawL}
+                                                style=${
+                                                  isActiveL
+                                                    ? {
+                                                        backgroundColor: THEME.primary,
+                                                        color: THEME.primaryFg,
+                                                        borderColor: THEME.primary,
+                                                      }
+                                                    : {
+                                                        backgroundColor: THEME.lane,
+                                                        color: THEME.fg,
+                                                        borderColor: 'transparent',
+                                                      }
+                                                }
+                                                className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all min-w-0"
+                                              >
+                                                <button
+                                                  type="button"
+                                                  data-canvas-id=${`video-lesson-jump-${meta.cleanName}`}
+                                                  onClick=${() => {
+                                                    if (hasSec) handleJumpToTimestamp(meta.startSeconds);
+                                                  }}
+                                                  className="flex items-center gap-2 flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
+                                                  title=${
+                                                    meta.rangeLabel
+                                                      ? `${meta.cleanName} (${meta.rangeLabel}) — اضغط للانتقال لبداية الدرس`
+                                                      : meta.cleanName
+                                                  }
+                                                >
+                                                  ${meta.startLabel &&
+                                                  html`
+                                                    <span
+                                                      style=${
+                                                        isActiveL
+                                                          ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
+                                                          : { backgroundColor: THEME.card, color: THEME.primary }
+                                                      }
+                                                      className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0"
+                                                    >
+                                                      ${meta.startLabel}
+                                                    </span>
+                                                  `}
+                                                  <span className="text-xs font-bold truncate">${meta.cleanName}</span>
+                                                </button>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                  <button
+                                                    type="button"
+                                                    onClick=${() => openSummaryForLesson(rawL)}
+                                                    style=${
+                                                      isActiveL
+                                                        ? { backgroundColor: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }
+                                                        : { backgroundColor: THEME.card, color: THEME.fg }
+                                                    }
+                                                    className="p-1 rounded-lg hover:opacity-90"
+                                                    title=${`مفردات ${meta.cleanName}`}
+                                                  >
+                                                    <${Layers} className="w-3.5 h-3.5" />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick=${() => startFilteredQuiz({ lesson: rawL })}
+                                                    style=${
+                                                      isActiveL
+                                                        ? { backgroundColor: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }
+                                                        : { backgroundColor: THEME.card, color: THEME.primary }
+                                                    }
+                                                    className="p-1 rounded-lg hover:opacity-90"
+                                                    title=${`اختبار ${meta.cleanName}`}
+                                                  >
+                                                    <${Brain} className="w-3.5 h-3.5" />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            `;
+                                          })}
+                                        </div>
+                                      `
+                                    : html`
+                                        <p className="text-xs text-slate-500">
+                                          اربط هذا الفيديو بدروسه من الشيت عشان تظهرلك كفصول جاهزة بتوقيتاتها وتقدر تنتقل للفيديو مباشرة من أي درس في التطبيق!
+                                        </p>
+                                      `}
+                                </div>
+                              `;
+                            })()}
 
                             <!-- Interactive Video Chapters (YouTube Sections) -->
                             <div
@@ -7605,7 +7922,7 @@
                             >
                               <option value="الكل">كل الدروس</option>
                               <option value="عام">عام</option>
-                              ${lessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                              ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                             </select>
                           </div>
 
@@ -7667,7 +7984,16 @@
                                         ${v.title}
                                       </div>
                                       <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500">
-                                        <span>${v.lesson || 'عام'}</span>
+                                        <span>
+                                          ${(() => {
+                                            const lk = window.VideoStudio
+                                              ? window.VideoStudio.getVideoLinkedLessons(v)
+                                              : [];
+                                            if (lk.length > 1) return `${lk.length} دروس`;
+                                            if (lk.length === 1) return cleanLesson(lk[0]);
+                                            return cleanLesson(v.lesson || 'عام');
+                                          })()}
+                                        </span>
                                         ${Array.isArray(v.notes) && v.notes.length > 0 &&
                                         html`<span>• ${v.notes.length} ملاحظة</span>`}
                                       </div>
@@ -8035,7 +8361,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.24'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.25'})</span>
                   </button>
 
                   <button
@@ -8504,7 +8830,9 @@
                                     `}
                                     <span className="text-sm font-bold break-words">${it.german}</span>
                                   </div>
-                                  <span className="text-[10px] text-slate-500 shrink-0">${it.lesson}</span>
+                                  <span className="text-[10px] text-slate-500 shrink-0" title=${it.lesson}>
+                                    ${cleanLesson(it.lesson)}
+                                  </span>
                                 </div>
 
                                 <div className="flex items-center justify-between gap-2 flex-wrap text-xs">

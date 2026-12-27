@@ -304,6 +304,110 @@
     return { merged, localHadExtra };
   }
 
+  function normalizeDigits(str) {
+    return String(str || '').replace(/[\u0660-\u0669]/g, (d) =>
+      String(d.charCodeAt(0) - 0x0660)
+    );
+  }
+
+  function parseLessonTimePoint(token) {
+    const t = normalizeDigits(token).trim();
+    if (!t) return null;
+    const parts = t.split(':').map((p) => p.trim());
+    if (!parts.every((p) => /^\d+$/.test(p))) return null;
+    if (parts.length === 1) {
+      // Bare integer in lesson divider like (0-17) or (59-1:07) = minutes
+      return parseInt(parts[0], 10) * 60;
+    }
+    if (parts.length === 2) {
+      // H:MM in long-video lesson dividers like (59-1:07), (1:14-1:23)
+      const first = parseInt(parts[0], 10);
+      const second = parseInt(parts[1], 10);
+      if (second >= 60) return null;
+      return first * 3600 + second * 60;
+    }
+    if (parts.length === 3) {
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const s = parseInt(parts[2], 10);
+      if (m >= 60 || s >= 60) return null;
+      return h * 3600 + m * 60 + s;
+    }
+    return null;
+  }
+
+  function parseLessonMeta(rawName) {
+    const raw = String(rawName || '').trim();
+    if (!raw) {
+      return {
+        raw: '',
+        cleanName: '',
+        hasTimeRange: false,
+        startSeconds: null,
+        endSeconds: null,
+        startLabel: '',
+        endLabel: '',
+        rangeLabel: '',
+      };
+    }
+
+    const norm = normalizeDigits(raw);
+    // Match trailing time range in parentheses like "(0-17)", "(59-1:07)", "(1:14-1:23)", "(1:05:30 - 1:20:00)"
+    const m = norm.match(
+      /\s*\(\s*(\d{1,3}(?::\d{1,2}){0,2})\s*[-–—~إلى]+\s*(\d{1,3}(?::\d{1,2}){0,2})\s*\)\s*$/
+    );
+    if (!m) {
+      return {
+        raw,
+        cleanName: raw,
+        hasTimeRange: false,
+        startSeconds: null,
+        endSeconds: null,
+        startLabel: '',
+        endLabel: '',
+        rangeLabel: '',
+      };
+    }
+
+    const startSeconds = parseLessonTimePoint(m[1]);
+    const endSeconds = parseLessonTimePoint(m[2]);
+    // Strip the matching suffix from original string
+    const cleanName = raw
+      .replace(
+        /\s*\(\s*[\d\u0660-\u0669]{1,3}(?::[\d\u0660-\u0669]{1,2}){0,2}\s*[-–—~إلى]+\s*[\d\u0660-\u0669]{1,3}(?::[\d\u0660-\u0669]{1,2}){0,2}\s*\)\s*$/,
+        ''
+      )
+      .trim() || raw;
+
+    const startLabel = startSeconds !== null ? formatSecondsToTimestamp(startSeconds) : '';
+    const endLabel = endSeconds !== null ? formatSecondsToTimestamp(endSeconds) : '';
+    return {
+      raw,
+      cleanName,
+      hasTimeRange: startSeconds !== null,
+      startSeconds,
+      endSeconds,
+      startLabel,
+      endLabel,
+      rangeLabel: startLabel && endLabel ? `${startLabel} – ${endLabel}` : startLabel,
+    };
+  }
+
+  function cleanLessonName(rawName) {
+    return parseLessonMeta(rawName).cleanName;
+  }
+
+  function getVideoLinkedLessons(video) {
+    if (!video) return [];
+    if (Array.isArray(video.linkedLessons)) {
+      return video.linkedLessons.filter(Boolean);
+    }
+    if (video.lesson && video.lesson !== 'عام') {
+      return [video.lesson];
+    }
+    return [];
+  }
+
   window.VideoStudio = {
     parseYouTubeUrl,
     fetchMetadata,
@@ -313,6 +417,9 @@
     fetchChaptersViaAppsScript,
     parseTimestampToSeconds,
     formatSecondsToTimestamp,
+    parseLessonMeta,
+    cleanLessonName,
+    getVideoLinkedLessons,
     mergeVideos,
   };
 })();

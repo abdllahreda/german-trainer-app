@@ -40,6 +40,8 @@
     List,
     Info,
     Home,
+    Languages,
+    ArrowLeftRight,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -758,6 +760,17 @@
     // Drawer / CRUD & Data Manager modal state
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [dataModalOpen, setDataModalOpen] = useState(false);
+    const [translatorOpen, setTranslatorOpen] = useState(false);
+    const [trQuery, setTrQuery] = useState('');
+    const [trFrom, setTrFrom] = useState('de'); // 'de' | 'ar' | 'en'
+    const [trTo, setTrTo] = useState('ar'); // 'ar' | 'de' | 'en'
+    const [trLoading, setTrLoading] = useState(false);
+    const [trError, setTrError] = useState('');
+    const [trResult, setTrResult] = useState(null);
+    const [trHistory, setTrHistory] = useState(() =>
+      window.AppTranslator ? window.AppTranslator.loadHistory() : []
+    );
+    const trInputRef = useRef(null);
     const [editingItem, setEditingItem] = useState(null);
     const [formState, setFormState] = useState({
       category: '',
@@ -793,13 +806,22 @@
     useEffect(() => {
       const onKeyDown = (e) => {
         if (e.key === 'Escape') {
+          if (translatorOpen) setTranslatorOpen(false);
           if (drawerOpen) setDrawerOpen(false);
           if (dataModalOpen) setDataModalOpen(false);
         }
       };
       window.addEventListener('keydown', onKeyDown);
       return () => window.removeEventListener('keydown', onKeyDown);
-    }, [drawerOpen, dataModalOpen]);
+    }, [translatorOpen, drawerOpen, dataModalOpen]);
+
+    useEffect(() => {
+      if (translatorOpen && trInputRef.current && window.innerWidth >= 768) {
+        setTimeout(() => {
+          if (trInputRef.current) trInputRef.current.focus();
+        }, 60);
+      }
+    }, [translatorOpen]);
 
     const vocabRange = useMemo(() => {
       if (!Array.isArray(data) || data.length === 0) return null;
@@ -1917,6 +1939,155 @@
       setDrawerOpen(true);
     };
 
+    const openAddDrawerPrefilled = ({ german = '', arabic = '', english = '' }) => {
+      let cleanDe = String(german || '').trim();
+      let detectedArt = '—';
+      const artMatch = cleanDe.match(/^(der|die|das)\s+(.+)$/i);
+      if (artMatch) {
+        const a = artMatch[1].toLowerCase();
+        cleanDe = artMatch[2].trim();
+        detectedArt = a === 'der' ? 'der (مذكر)' : a === 'die' ? 'die (مؤنث)' : 'das (محايد)';
+      } else if (cleanDe.split(/\s+/).length >= 3) {
+        detectedArt = 'جملة / تعبير';
+      }
+      setEditingItem(null);
+      setFormState({
+        category: selectedCategory.length === 1 ? selectedCategory[0] : 'مفردات عامة',
+        german: cleanDe,
+        article: detectedArt,
+        ipa: '',
+        arabic: String(arabic || '').trim(),
+        english: String(english || '').trim(),
+        sheetPron: '',
+        sheetMeaning: '',
+        notes: '',
+      });
+      setTranslatorOpen(false);
+      setDrawerOpen(true);
+    };
+
+    // Quick In-App Translator (3-Layer: Local Sheet -> Apps Script Google Translate -> MyMemory)
+    const trLocalMatches = useMemo(() => {
+      if (!translatorOpen || !window.AppTranslator) return [];
+      return window.AppTranslator.searchLocalDictionary(trQuery, items);
+    }, [translatorOpen, trQuery, items]);
+
+    const getSecondaryTargetLang = (src, dst) => {
+      if ((src === 'de' && dst === 'ar') || (src === 'ar' && dst === 'de')) return 'en';
+      if ((src === 'de' && dst === 'en') || (src === 'en' && dst === 'de')) return 'ar';
+      if ((src === 'ar' && dst === 'en') || (src === 'en' && dst === 'ar')) return 'de';
+      return '';
+    };
+
+    const handleSwapTrLangs = () => {
+      setTrFrom(trTo);
+      setTrTo(trFrom);
+      setTrError('');
+    };
+
+    const handleChangeTrFrom = (nextFrom) => {
+      setTrFrom(nextFrom);
+      if (nextFrom === trTo) {
+        setTrTo(nextFrom === 'ar' ? 'de' : 'ar');
+      }
+      setTrError('');
+    };
+
+    const handleChangeTrTo = (nextTo) => {
+      setTrTo(nextTo);
+      if (nextTo === trFrom) {
+        setTrFrom(nextTo === 'de' ? 'ar' : 'de');
+      }
+      setTrError('');
+    };
+
+    const insertCharInTranslator = (ch) => {
+      const el = trInputRef.current;
+      if (!el) {
+        setTrQuery((prev) => prev + ch);
+        return;
+      }
+      const start = el.selectionStart ?? trQuery.length;
+      const end = el.selectionEnd ?? trQuery.length;
+      const next = trQuery.slice(0, start) + ch + trQuery.slice(end);
+      setTrQuery(next);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(start + ch.length, start + ch.length);
+      }, 0);
+    };
+
+    const handleRunTranslate = async (override = null) => {
+      if (!window.AppTranslator) return;
+      const rawText = String(override && typeof override.text === 'string' ? override.text : trQuery).trim();
+      if (!rawText) {
+        setTrError('اكتب كلمة أو جملة أولاً للترجمة');
+        return;
+      }
+
+      let effFrom = (override && override.from) || trFrom;
+      let effTo = (override && override.to) || trTo;
+
+      // Smart auto-flip when typing Arabic while source is German (or vice versa)
+      if (!override) {
+        const hasArabic = /[\u0600-\u06FF]/.test(rawText);
+        const hasLatin = /[A-Za-zÄÖÜäöüß]/.test(rawText);
+        if (hasArabic && !hasLatin && effFrom !== 'ar') {
+          effFrom = 'ar';
+          effTo = trFrom === 'en' ? 'en' : 'de';
+          setTrFrom(effFrom);
+          setTrTo(effTo);
+        } else if (hasLatin && !hasArabic && effFrom === 'ar') {
+          effFrom = 'de';
+          effTo = 'ar';
+          setTrFrom(effFrom);
+          setTrTo(effTo);
+        }
+      }
+
+      if (effFrom === effTo) {
+        effTo = effFrom === 'ar' ? 'de' : 'ar';
+        setTrTo(effTo);
+      }
+
+      const to2 = getSecondaryTargetLang(effFrom, effTo);
+      setTrLoading(true);
+      setTrError('');
+
+      try {
+        const res = await window.AppTranslator.translateOnline({
+          text: rawText,
+          from: effFrom,
+          to: effTo,
+          to2,
+        });
+        const fullResult = {
+          query: rawText,
+          from: effFrom,
+          to: effTo,
+          to2,
+          translated: res.translated,
+          translated2: res.translated2 || '',
+          alternates: res.alternates || [],
+          provider: res.provider,
+          providerCode: res.providerCode,
+        };
+        setTrResult(fullResult);
+        const nextHist = window.AppTranslator.addToHistory({
+          query: rawText,
+          from: effFrom,
+          to: effTo,
+          translated: res.translated,
+          translated2: res.translated2 || '',
+        });
+        setTrHistory(nextHist);
+      } catch (err) {
+        setTrError((err && err.message) || 'تعذر الاتصال بخدمة الترجمة حالياً');
+      } finally {
+        setTrLoading(false);
+      }
+    };
+
     const openEditDrawer = (it) => {
       setEditingItem(it);
       setFormState({
@@ -2820,6 +2991,17 @@
                 <div className="flex lg:hidden items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
+                    data-canvas-id="open-translator-mobile-btn"
+                    onClick=${() => setTranslatorOpen(true)}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-2 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+                    title="المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)"
+                  >
+                    <${Languages} className="w-4 h-4" />
+                    <span className="hidden sm:inline">مترجم</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick=${onToggleTheme}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-2 rounded-xl hover:opacity-90 transition-opacity"
@@ -2907,6 +3089,17 @@
 
                 <!-- Desktop Actions (lg+) -->
                 <div className="hidden lg:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-canvas-id="open-translator-btn"
+                    onClick=${() => setTranslatorOpen(true)}
+                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                    className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
+                    title="المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)"
+                  >
+                    <${Languages} className="w-4 h-4" />
+                    <span>مترجم</span>
+                  </button>
                   <button
                     type="button"
                     onClick=${onToggleTheme}
@@ -7025,7 +7218,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.22'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.23'})</span>
                   </button>
 
                   <button
@@ -7080,6 +7273,539 @@
               </div>
             </div>
           `}
+
+          <!-- Quick In-App Translator Slide-Over Drawer (Accessible from any screen without resetting active quiz) -->
+          ${translatorOpen &&
+          (() => {
+            const langLabel = (code) =>
+              code === 'de' ? 'الألمانية (DE)' : code === 'ar' ? 'العربية (AR)' : 'الإنجليزية (EN)';
+            const langShort = (code) => (code === 'de' ? 'DE' : code === 'ar' ? 'AR' : 'EN');
+
+            let resolvedDe = '';
+            let resolvedAr = '';
+            let resolvedEn = '';
+            if (trResult) {
+              if (trResult.from === 'de') resolvedDe = trResult.query;
+              else if (trResult.to === 'de') resolvedDe = trResult.translated;
+              else if (trResult.to2 === 'de') resolvedDe = trResult.translated2;
+
+              if (trResult.from === 'ar') resolvedAr = trResult.query;
+              else if (trResult.to === 'ar') resolvedAr = trResult.translated;
+              else if (trResult.to2 === 'ar') resolvedAr = trResult.translated2;
+
+              if (trResult.from === 'en') resolvedEn = trResult.query;
+              else if (trResult.to === 'en') resolvedEn = trResult.translated;
+              else if (trResult.to2 === 'en') resolvedEn = trResult.translated2;
+            }
+
+            return html`
+              <div
+                data-canvas-id="translator-backdrop"
+                className="fixed inset-0 z-50 bg-black/35 flex justify-end"
+                onClick=${() => setTranslatorOpen(false)}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  data-canvas-id="translator-drawer"
+                  onClick=${(e) => e.stopPropagation()}
+                  className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col overflow-hidden"
+                >
+                  <!-- Drawer Sticky Header -->
+                  <div
+                    className="px-5 py-3.5 border-b border-black/[0.08] flex items-center justify-between gap-2 shrink-0"
+                    style=${{ backgroundColor: THEME.card }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      >
+                        <${Languages} className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-base font-bold leading-tight truncate">المترجم الفوري</h3>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          قاموسك الشخصي أولاً + ترجمة أونلاين فورية
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick=${() => setTranslatorOpen(false)}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"
+                      title="إغلاق (Esc)"
+                    >
+                      <${X} className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <!-- Scrollable Body -->
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+                    <!-- Language Pair Selector -->
+                    <div
+                      style=${{ backgroundColor: THEME.lane }}
+                      className="p-2 rounded-2xl flex items-center gap-2"
+                    >
+                      <select
+                        aria-label="لغة المصدر"
+                        value=${trFrom}
+                        onChange=${(e) => handleChangeTrFrom(e.target.value)}
+                        style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                        className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-black/[0.1] text-xs sm:text-sm font-bold"
+                      >
+                        <option value="de">الألمانية (DE)</option>
+                        <option value="ar">العربية (AR)</option>
+                        <option value="en">الإنجليزية (EN)</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick=${handleSwapTrLangs}
+                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                        className="p-2 rounded-xl border border-black/[0.1] hover:opacity-90 shrink-0"
+                        title="تبديل اللغتين"
+                      >
+                        <${ArrowLeftRight} className="w-4 h-4" />
+                      </button>
+
+                      <select
+                        aria-label="لغة الترجمة"
+                        value=${trTo}
+                        onChange=${(e) => handleChangeTrTo(e.target.value)}
+                        style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                        className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-black/[0.1] text-xs sm:text-sm font-bold"
+                      >
+                        <option value="ar">العربية (AR)</option>
+                        <option value="de">الألمانية (DE)</option>
+                        <option value="en">الإنجليزية (EN)</option>
+                      </select>
+                    </div>
+
+                    <!-- Input Form -->
+                    <form
+                      onSubmit=${(e) => {
+                        e.preventDefault();
+                        handleRunTranslate();
+                      }}
+                      className="space-y-2.5"
+                    >
+                      <div className="relative">
+                        <textarea
+                          ref=${trInputRef}
+                          rows=${2}
+                          dir=${trFrom === 'ar' ? 'rtl' : 'ltr'}
+                          value=${trQuery}
+                          onChange=${(e) => {
+                            setTrQuery(e.target.value);
+                            if (trError) setTrError('');
+                          }}
+                          onKeyDown=${(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              handleRunTranslate();
+                            }
+                          }}
+                          placeholder=${
+                            trFrom === 'de'
+                              ? 'اكتب كلمة أو جملة بالألمانية (أو بالعربية للتحويل التلقائي)...'
+                              : trFrom === 'ar'
+                              ? 'اكتب كلمة أو جملة بالعربية لترجمتها...'
+                              : 'Type an English word or phrase...'
+                          }
+                          className=${`w-full py-2.5 rounded-2xl border border-black/[0.15] text-sm sm:text-base font-medium focus:outline-none focus:border-teal-600 resize-none ${
+                            trFrom === 'ar' ? 'pr-3.5 pl-9' : 'pl-3.5 pr-9'
+                          }`}
+                        />
+                        ${trQuery &&
+                        html`
+                          <button
+                            type="button"
+                            onClick=${() => {
+                              setTrQuery('');
+                              setTrResult(null);
+                              setTrError('');
+                              if (trInputRef.current) trInputRef.current.focus();
+                            }}
+                            className=${`absolute top-2 ${
+                              trFrom === 'ar' ? 'left-2' : 'right-2'
+                            } p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/[0.05]`}
+                            title="مسح النص"
+                          >
+                            <${X} className="w-4 h-4" />
+                          </button>
+                        `}
+                      </div>
+
+                      <!-- German Umlaut & ß Keys (helpful when typing German) -->
+                      ${trFrom === 'de' &&
+                      html`
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div dir="ltr" className="flex items-center gap-1 flex-wrap">
+                            ${['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'].map(
+                              (ch) => html`
+                                <button
+                                  key=${ch}
+                                  type="button"
+                                  onClick=${() => insertCharInTranslator(ch)}
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                  className="px-2 py-1 rounded-lg text-xs font-mono font-bold hover:opacity-85"
+                                >
+                                  ${ch}
+                                </button>
+                              `
+                            )}
+                          </div>
+                          ${trQuery.trim() &&
+                          html`
+                            <button
+                              type="button"
+                              onClick=${() => speakGerman(trQuery.trim())}
+                              style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold hover:opacity-90"
+                              title="استماع للنص الألماني"
+                            >
+                              <${Volume2} className="w-3.5 h-3.5" />
+                              <span>نطق</span>
+                            </button>
+                          `}
+                        </div>
+                      `}
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled=${trLoading || !trQuery.trim()}
+                          style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                          className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-50"
+                        >
+                          ${trLoading
+                            ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الترجمة...</span>`
+                            : html`<${Sparkles} className="w-4 h-4" /><span>ترجم الآن</span>`}
+                        </button>
+                      </div>
+                    </form>
+
+                    <!-- Error Message -->
+                    ${trError &&
+                    html`
+                      <div
+                        style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
+                        className="px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2"
+                      >
+                        <${XCircle} className="w-4 h-4 shrink-0" />
+                        <span>${trError}</span>
+                      </div>
+                    `}
+
+                    <!-- Online Translation Result Card -->
+                    ${trResult &&
+                    html`
+                      <div
+                        data-canvas-id="translator-result-card"
+                        style=${{
+                          backgroundColor: THEME.lane,
+                          borderColor: isDark ? 'rgba(70,163,149,0.35)' : 'rgba(61,140,128,0.28)',
+                        }}
+                        className="rounded-2xl border p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-slate-600">
+                            ${langLabel(trResult.from)} ← ${langLabel(trResult.to)}
+                          </span>
+                          <span
+                            style=${
+                              trResult.providerCode === 'google'
+                                ? { backgroundColor: THEME.status.success.bg, color: THEME.status.success.fg }
+                                : { backgroundColor: THEME.card, color: THEME.primary }
+                            }
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-black/[0.06]"
+                          >
+                            ${trResult.providerCode === 'google' ? 'Google Translate ✓' : `${trResult.provider} Online`}
+                          </span>
+                        </div>
+
+                        <!-- Main Translation Output -->
+                        <div className="flex items-start justify-between gap-3">
+                          <div
+                            dir=${trResult.to === 'ar' ? 'rtl' : 'ltr'}
+                            className=${`text-lg sm:text-xl font-bold leading-snug flex-1 break-words ${
+                              trResult.to === 'ar' ? 'text-right' : 'text-left'
+                            }`}
+                            style=${{ color: THEME.fg }}
+                          >
+                            ${trResult.translated}
+                          </div>
+
+                          ${resolvedDe &&
+                          html`
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick=${() => speakGerman(resolvedDe, 0.92)}
+                                style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                className="p-2 rounded-xl border border-black/[0.08] hover:opacity-90"
+                                title="استماع للنطق بالألمانية"
+                              >
+                                <${Volume2} className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick=${() => speakGerman(resolvedDe, 0.62)}
+                                style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                                className="px-2 py-2 rounded-xl border border-black/[0.08] text-xs font-bold hover:opacity-90"
+                                title="استماع بطيء"
+                              >
+                                🐢
+                              </button>
+                            </div>
+                          `}
+                        </div>
+
+                        <!-- Secondary Language Translation (Dual EN/AR/DE Bonus) -->
+                        ${trResult.translated2 &&
+                        trResult.to2 &&
+                        html`
+                          <div
+                            style=${{ backgroundColor: THEME.card }}
+                            className="px-3 py-2 rounded-xl border border-black/[0.06] flex items-center justify-between gap-2"
+                          >
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/[0.06] text-slate-600 shrink-0">
+                              ${langShort(trResult.to2)}
+                            </span>
+                            <span
+                              dir=${trResult.to2 === 'ar' ? 'rtl' : 'ltr'}
+                              className=${`text-xs sm:text-sm font-semibold flex-1 break-words ${
+                                trResult.to2 === 'ar' ? 'text-right' : 'text-left'
+                              }`}
+                            >
+                              ${trResult.translated2}
+                            </span>
+                          </div>
+                        `}
+
+                        <!-- Alternate Meanings Chips -->
+                        ${Array.isArray(trResult.alternates) &&
+                        trResult.alternates.length > 0 &&
+                        html`
+                          <div className="space-y-1">
+                            <div className="text-[11px] font-semibold text-slate-500">معانٍ أخرى محتملة:</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              ${trResult.alternates.map(
+                                (alt, idx) => html`
+                                  <span
+                                    key=${idx}
+                                    dir=${trResult.to === 'ar' ? 'rtl' : 'ltr'}
+                                    style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-medium border border-black/[0.07]"
+                                  >
+                                    ${alt}
+                                  </span>
+                                `
+                              )}
+                            </div>
+                          </div>
+                        `}
+
+                        <!-- 1-Click Add to User's Personal Google Sheet -->
+                        ${(resolvedDe || resolvedAr) &&
+                        html`
+                          <div className="pt-2 border-t border-black/[0.08] flex items-center justify-between gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              data-canvas-id="translator-add-to-sheet-btn"
+                              onClick=${() =>
+                                openAddDrawerPrefilled({
+                                  german: resolvedDe || trResult.query,
+                                  arabic: resolvedAr || trResult.translated,
+                                  english: resolvedEn,
+                                })
+                              }
+                              style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95"
+                            >
+                              <${Plus} className="w-3.5 h-3.5" />
+                              <span>أضفها لقاموسي (Google Sheet)</span>
+                            </button>
+                            ${trResult.providerCode === 'mymemory' &&
+                            html`
+                              <span className="text-[10px] text-slate-500">
+                                للترقية لـ Google Translate الرسمي: حدّث Code.gs
+                              </span>
+                            `}
+                          </div>
+                        `}
+                      </div>
+                    `}
+
+                    <!-- Layer 1: Instant Personal Dictionary Matches (0ms Offline) -->
+                    ${trLocalMatches.length > 0 &&
+                    html`
+                      <div data-canvas-id="translator-local-matches" className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold flex items-center gap-1.5" style=${{ color: THEME.primary }}>
+                            <${BookOpen} className="w-3.5 h-3.5" />
+                            <span>من قاموسك الشخصي (${trLocalMatches.length})</span>
+                          </span>
+                          <span className="text-[10px] text-slate-500">موجود بالفعل في الشيت ✓</span>
+                        </div>
+
+                        <div className="space-y-2">
+                          ${trLocalMatches.map((it) => {
+                            const artStyle = getArticleStyle(it.articleKey);
+                            const verbConj =
+                              window.VerbConjugator && typeof window.VerbConjugator.conjugateItem === 'function'
+                                ? window.VerbConjugator.conjugateItem(it)
+                                : null;
+                            return html`
+                              <div
+                                key=${it.index_}
+                                style=${{ backgroundColor: THEME.card }}
+                                className="app-card rounded-xl border p-3 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div dir="ltr" className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick=${() =>
+                                        speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`)
+                                      }
+                                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                      className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
+                                      title="استماع للنطق"
+                                    >
+                                      <${Volume2} className="w-3.5 h-3.5" />
+                                    </button>
+                                    ${it.articleKey &&
+                                    html`
+                                      <span
+                                        style=${{ backgroundColor: artStyle.bg, color: artStyle.fg }}
+                                        className="px-1.5 py-0.5 rounded text-[11px] font-mono font-bold shrink-0"
+                                      >
+                                        ${it.articleKey}
+                                      </span>
+                                    `}
+                                    <span className="text-sm font-bold break-words">${it.german}</span>
+                                  </div>
+                                  <span className="text-[10px] text-slate-500 shrink-0">${it.lesson}</span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                                  <span className="font-bold text-slate-800">${it.arabic}</span>
+                                  ${it.english &&
+                                  html`
+                                    <span dir="ltr" className="text-slate-500 font-medium">${it.english}</span>
+                                  `}
+                                </div>
+
+                                ${it.ipa &&
+                                html`
+                                  <div className="text-[11px] text-teal-800 font-medium">
+                                    النطق: ${renderPhoneticText(it.ipa)}
+                                  </div>
+                                `}
+
+                                ${verbConj &&
+                                html`
+                                  <div
+                                    dir="ltr"
+                                    style=${{ backgroundColor: THEME.lane }}
+                                    className="grid grid-cols-3 gap-1 p-1.5 rounded-lg text-[10px] font-mono"
+                                  >
+                                    <span>ich <strong>${verbConj.forms.ich}</strong></span>
+                                    <span>du <strong>${verbConj.forms.du}</strong></span>
+                                    <span>er/sie <strong>${verbConj.forms.er}</strong></span>
+                                    <span>wir <strong>${verbConj.forms.wir}</strong></span>
+                                    <span>ihr <strong>${verbConj.forms.ihr}</strong></span>
+                                    <span>sie/Sie <strong>${verbConj.forms.sie}</strong></span>
+                                  </div>
+                                `}
+                              </div>
+                            `;
+                          })}
+                        </div>
+                      </div>
+                    `}
+
+                    <!-- Recent Translation History -->
+                    ${trHistory.length > 0 &&
+                    html`
+                      <div className="space-y-2 pt-2 border-t border-black/[0.08]">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                            <${History} className="w-3.5 h-3.5" />
+                            <span>آخر الترجمات (${trHistory.length})</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick=${() => {
+                              if (window.AppTranslator) {
+                                setTrHistory(window.AppTranslator.clearHistory());
+                              }
+                            }}
+                            className="text-[11px] text-slate-400 hover:text-red-600 font-semibold"
+                          >
+                            مسح السجل
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          ${trHistory.map((h, i) => {
+                            const hDe = h.from === 'de' ? h.query : h.to === 'de' ? h.translated : '';
+                            return html`
+                              <div
+                                key=${`${h.ts}-${i}`}
+                                style=${{ backgroundColor: THEME.card }}
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-black/[0.08] hover:border-teal-600/40 transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick=${() => {
+                                    setTrQuery(h.query);
+                                    setTrFrom(h.from);
+                                    setTrTo(h.to);
+                                    handleRunTranslate({ text: h.query, from: h.from, to: h.to });
+                                  }}
+                                  className="flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
+                                >
+                                  <div className="flex items-center gap-1.5 text-xs font-bold truncate">
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/[0.05] text-slate-600 shrink-0">
+                                      ${langShort(h.from)}→${langShort(h.to)}
+                                    </span>
+                                    <span dir=${h.from === 'ar' ? 'rtl' : 'ltr'} className="truncate">
+                                      ${h.query}
+                                    </span>
+                                  </div>
+                                  <div
+                                    dir=${h.to === 'ar' ? 'rtl' : 'ltr'}
+                                    className="text-xs text-slate-500 truncate mt-0.5"
+                                  >
+                                    ${h.translated}${h.translated2 ? ` • ${h.translated2}` : ''}
+                                  </div>
+                                </button>
+                                ${hDe &&
+                                html`
+                                  <button
+                                    type="button"
+                                    onClick=${() => speakGerman(hDe)}
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                    className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
+                                    title="استماع"
+                                  >
+                                    <${Volume2} className="w-3.5 h-3.5" />
+                                  </button>
+                                `}
+                              </div>
+                            `;
+                          })}
+                        </div>
+                      </div>
+                    `}
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
         </div>
       </div>
     `;

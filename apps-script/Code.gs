@@ -205,6 +205,29 @@ function writeExamHistory(ss, history) {
 
 function doGet(e) {
   try {
+    const params = (e && e.parameter) || {};
+    if (String(params.action || '') === 'translate') {
+      const text = String(params.q || '').trim().slice(0, 600);
+      const from = String(params.from || '').trim();
+      const to = String(params.to || 'ar').trim();
+      const to2 = String(params.to2 || '').trim();
+      if (!text) return jsonResponse({ ok: false, error: 'EMPTY_TEXT' });
+
+      const translated = LanguageApp.translate(text, from, to);
+      const translated2 =
+        to2 && to2 !== to && to2 !== from ? LanguageApp.translate(text, from, to2) : '';
+
+      return jsonResponse({
+        ok: true,
+        provider: 'google',
+        from: from || 'auto',
+        to,
+        to2,
+        translated,
+        translated2,
+      });
+    }
+
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheets = [
       readSheetAsWrappedRows(ss, SHEET_NAMES.PHONETICS, 0),

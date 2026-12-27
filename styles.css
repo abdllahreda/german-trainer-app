@@ -244,16 +244,6 @@ body {
   box-shadow: 0 12px 30px rgba(31, 45, 39, 0.16);
 }
 
-.note-floating-popover::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -10px;
-  bottom: -10px;
-  z-index: -1;
-}
-
 html[data-theme='dark'] .note-floating-popover {
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
 }

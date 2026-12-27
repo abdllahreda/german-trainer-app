@@ -2529,32 +2529,87 @@
       setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
     };
 
-    const computePopoverPlacement = (el) => {
-      if (!el || typeof window === 'undefined') return { flipUp: false, alignRight: false };
+    const computePopoverPlacement = (el, popW = 264, estH = 210) => {
+      if (!el || typeof window === 'undefined') {
+        return {
+          flipUp: false,
+          alignRight: false,
+          fixedLeft: 12,
+          fixedTop: 64,
+          fixedBottom: null,
+          fixedWidth: 264,
+        };
+      }
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || document.documentElement.clientHeight;
       const vw = window.innerWidth || document.documentElement.clientWidth;
-      const flipUp = vh - rect.bottom < 190;
-      const alignRight = rect.left + 296 > vw - 12;
-      return { flipUp, alignRight };
+      const pad = 12;
+      const fixedWidth = Math.min(popW, Math.max(200, vw - pad * 2));
+      const triggerCenter = rect.left + rect.width / 2;
+      const fixedLeft = Math.max(
+        pad,
+        Math.min(Math.round(triggerCenter - fixedWidth / 2), vw - fixedWidth - pad)
+      );
+      const spaceBelow = vh - rect.bottom;
+      const spaceAbove = rect.top;
+      const flipUp = spaceBelow < estH && spaceAbove > spaceBelow;
+      const fixedTop = flipUp ? null : Math.min(Math.max(pad, Math.round(rect.bottom + 8)), vh - pad - 90);
+      const fixedBottom = flipUp
+        ? Math.min(Math.max(pad, Math.round(vh - rect.top + 8)), vh - pad - 90)
+        : null;
+      const alignRight = rect.left + fixedWidth > vw - pad;
+      return { flipUp, alignRight, fixedLeft, fixedTop, fixedBottom, fixedWidth };
     };
 
-    // Close pinned note / quiz-meta / option-info popovers when clicking anywhere outside
-    useEffect(() => {
-      if (
-        !(activeNotePopover && activeNotePopover.pinned) &&
-        !(quizMetaPopover && quizMetaPopover.pinned) &&
-        !(optionInfoPopover && optionInfoPopover.pinned)
-      ) {
-        return;
+    const getFixedPopoverStyle = (pos, borderColor) => ({
+      position: 'fixed',
+      left: `${pos && pos.fixedLeft != null ? pos.fixedLeft : 12}px`,
+      ...(pos && pos.flipUp
+        ? { bottom: `${pos.fixedBottom != null ? pos.fixedBottom : 12}px` }
+        : { top: `${pos && pos.fixedTop != null ? pos.fixedTop : 64}px` }),
+      width: `${pos && pos.fixedWidth ? pos.fixedWidth : 264}px`,
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: '70vh',
+      overflowY: 'auto',
+      zIndex: 80,
+      backgroundColor: THEME.card,
+      borderColor,
+    });
+
+    const renderPortaledPopover = (content) => {
+      if (typeof document !== 'undefined' && window.ReactDOM && window.ReactDOM.createPortal) {
+        return window.ReactDOM.createPortal(content, document.body);
       }
-      const onDocClick = () => {
+      return content;
+    };
+
+    // Close note / quiz-meta / option-info popovers on outside click, Escape, scroll, or resize
+    useEffect(() => {
+      if (!activeNotePopover && !quizMetaPopover && !optionInfoPopover) return;
+      const closeAll = () => {
         setActiveNotePopover(null);
         setQuizMetaPopover(null);
         setOptionInfoPopover(null);
       };
+      const onDocClick = () => closeAll();
+      const onKey = (e) => {
+        if (e.key === 'Escape') closeAll();
+      };
+      const onScroll = (e) => {
+        if (e && e.target && e.target.closest && e.target.closest('.note-floating-popover')) return;
+        closeAll();
+      };
+      const onResize = () => closeAll();
       document.addEventListener('click', onDocClick);
-      return () => document.removeEventListener('click', onDocClick);
+      document.addEventListener('keydown', onKey);
+      window.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', onResize);
+      return () => {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onKey);
+        window.removeEventListener('scroll', onScroll, true);
+        window.removeEventListener('resize', onResize);
+      };
     }, [activeNotePopover, quizMetaPopover, optionInfoPopover]);
 
     const handleImportFile = (e) => {
@@ -3077,19 +3132,16 @@
           </button>
 
           ${isOpen &&
-          html`
+          renderPortaledPopover(html`
             <div
               dir="rtl"
+              data-canvas-id="option-info-popover"
               onClick=${(e) => e.stopPropagation()}
-              style=${{
-                backgroundColor: THEME.card,
-                borderColor: isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7',
-              }}
-              className=${`note-floating-popover absolute ${
-                optionInfoPopover.alignRight ? 'right-0' : 'left-0'
-              } ${
-                optionInfoPopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-              } z-50 w-64 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+              style=${getFixedPopoverStyle(
+                optionInfoPopover,
+                isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7'
+              )}
+              className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
             >
               <div dir="ltr" className="flex items-start justify-between gap-2 pb-1.5 border-b border-black/[0.08]">
                 <div className="flex items-start gap-2 min-w-0 flex-1 text-left">
@@ -3138,7 +3190,7 @@
                 </div>
               `}
             </div>
-          `}
+          `)}
         </div>
       `;
     };
@@ -4135,19 +4187,16 @@
                               </button>
 
                               ${quizMetaPopover &&
-                              html`
+                              renderPortaledPopover(html`
                                 <div
                                   dir="rtl"
+                                  data-canvas-id="quiz-meta-popover"
                                   onClick=${(e) => e.stopPropagation()}
-                                  style=${{
-                                    backgroundColor: THEME.card,
-                                    borderColor: isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7',
-                                  }}
-                                  className=${`note-floating-popover absolute ${
-                                    quizMetaPopover.alignRight ? 'right-0' : 'left-0'
-                                  } ${
-                                    quizMetaPopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                  } z-40 w-60 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                  style=${getFixedPopoverStyle(
+                                    quizMetaPopover,
+                                    isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7'
+                                  )}
+                                  className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
                                 >
                                   <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                     <span
@@ -4197,7 +4246,7 @@
                                     })()}
                                   </div>
                                 </div>
-                              `}
+                              `)}
                             </div>
                             <p className="text-sm sm:text-base font-bold text-slate-800 leading-snug">
                               ${currentQuestion.prompt}
@@ -6281,19 +6330,12 @@
                                           </button>
 
                                           ${isPopoverOpen &&
-                                          html`
+                                          renderPortaledPopover(html`
                                             <div
                                               dir="rtl"
                                               onClick=${(e) => e.stopPropagation()}
-                                              style=${{
-                                                backgroundColor: THEME.card,
-                                                borderColor: noteTone.borderColor,
-                                              }}
-                                              className=${`note-floating-popover absolute ${
-                                                activeNotePopover.alignRight ? 'right-0' : 'left-0'
-                                              } ${
-                                                activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                              } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                              style=${getFixedPopoverStyle(activeNotePopover, noteTone.borderColor)}
+                                              className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
                                             >
                                               <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                                 <div className="min-w-0">
@@ -6328,7 +6370,7 @@
                                                 </div>
                                               `}
                                             </div>
-                                          `}
+                                          `)}
                                         </div>
                                       `}
                                     </div>
@@ -6394,19 +6436,12 @@
                                             </button>
 
                                             ${isPopoverOpen &&
-                                            html`
+                                            renderPortaledPopover(html`
                                               <div
                                                 dir="rtl"
                                                 onClick=${(e) => e.stopPropagation()}
-                                                style=${{
-                                                  backgroundColor: THEME.card,
-                                                  borderColor: noteTone.borderColor,
-                                                }}
-                                                className=${`note-floating-popover absolute ${
-                                                  activeNotePopover.alignRight ? 'right-0' : 'left-0'
-                                                } ${
-                                                  activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                                } z-40 w-64 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                                style=${getFixedPopoverStyle(activeNotePopover, noteTone.borderColor)}
+                                                className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
                                               >
                                                 <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                                   <div className="min-w-0">
@@ -6441,7 +6476,7 @@
                                                   </div>
                                                 `}
                                               </div>
-                                            `}
+                                            `)}
                                           </div>
                                         `}
 
@@ -6759,19 +6794,12 @@
                                     </button>
 
                                     ${isPopoverOpen &&
-                                    html`
+                                    renderPortaledPopover(html`
                                       <div
                                         dir="rtl"
                                         onClick=${(e) => e.stopPropagation()}
-                                        style=${{
-                                          backgroundColor: THEME.card,
-                                          borderColor: noteTone.borderColor,
-                                        }}
-                                        className=${`note-floating-popover absolute ${
-                                          activeNotePopover.alignRight ? 'right-0' : 'left-0'
-                                        } ${
-                                          activeNotePopover.flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                                        } z-40 w-64 sm:w-72 max-w-[82vw] rounded-2xl border p-3 shadow-xl text-right space-y-2`}
+                                        style=${getFixedPopoverStyle(activeNotePopover, noteTone.borderColor)}
+                                        className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
                                       >
                                         <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                           <div className="min-w-0">
@@ -6813,7 +6841,7 @@
                                           </div>
                                         `}
                                       </div>
-                                    `}
+                                    `)}
                                   </div>
                                 `}
                               </div>
@@ -8483,7 +8511,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.26'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.27'})</span>
                   </button>
 
                   <button

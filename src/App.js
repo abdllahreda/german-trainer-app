@@ -42,6 +42,8 @@
     Home,
     Languages,
     ArrowLeftRight,
+    Video,
+    Clock,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -696,6 +698,8 @@
     onToggleTheme,
     progress,
     setProgress,
+    videos,
+    setVideos,
   }) {
     const isDark = themeMode === 'dark';
     const THEME = isDark ? DARK_THEME : LIGHT_THEME;
@@ -772,6 +776,29 @@
     );
     const trInputRef = useRef(null);
     const [editingItem, setEditingItem] = useState(null);
+
+    // YouTube Video Study Studio state
+    const [activeVideoId, setActiveVideoId] = useState(() =>
+      Array.isArray(videos) && videos.length > 0 ? videos[0].id : null
+    );
+    const [videoUrlInput, setVideoUrlInput] = useState('');
+    const [videoTitleInput, setVideoTitleInput] = useState('');
+    const [videoLessonInput, setVideoLessonInput] = useState('عام');
+    const [videoAddBusy, setVideoAddBusy] = useState(false);
+    const [videoAddError, setVideoAddError] = useState('');
+    const [videoSearch, setVideoSearch] = useState('');
+    const [videoLessonFilter, setVideoLessonFilter] = useState('الكل');
+    const [videoStartAt, setVideoStartAt] = useState(0);
+    const [videoPlayNonce, setVideoPlayNonce] = useState(0);
+    const [activeChapterSec, setActiveChapterSec] = useState(null);
+    const [chaptersBusy, setChaptersBusy] = useState(false);
+    const [chaptersPasteOpen, setChaptersPasteOpen] = useState(false);
+    const [chaptersPasteText, setChaptersPasteText] = useState('');
+    const [chaptersStatusMsg, setChaptersStatusMsg] = useState('');
+    const [videoNoteTime, setVideoNoteTime] = useState('');
+    const [videoNoteText, setVideoNoteText] = useState('');
+    const videoPlayerRef = useRef(null);
+    const videoIframeRef = useRef(null);
     const [formState, setFormState] = useState({
       category: '',
       german: '',
@@ -1966,6 +1993,242 @@
       setDrawerOpen(true);
     };
 
+    // YouTube Video Study Studio helpers
+    const safeVideos = Array.isArray(videos) ? videos : [];
+    const activeVideo = useMemo(() => {
+      if (safeVideos.length === 0) return null;
+      return safeVideos.find((v) => v.id === activeVideoId) || safeVideos[0];
+    }, [safeVideos, activeVideoId]);
+
+    const filteredVideos = useMemo(() => {
+      const q = videoSearch.trim().toLowerCase();
+      return safeVideos.filter((v) => {
+        if (videoLessonFilter !== 'الكل' && (v.lesson || 'عام') !== videoLessonFilter) return false;
+        if (q) {
+          const hay = `${v.title || ''} ${v.channel || ''} ${v.lesson || ''} ${(v.notes || [])
+            .map((n) => n.text)
+            .join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }, [safeVideos, videoSearch, videoLessonFilter]);
+
+    const handleAddVideo = async (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      if (!window.VideoStudio) return;
+      const rawUrl = String(videoUrlInput || '').trim();
+      if (!rawUrl) {
+        setVideoAddError('الصق رابط فيديو أو قائمة تشغيل (Playlist) من يوتيوب أولاً');
+        return;
+      }
+      const parsed = window.VideoStudio.parseYouTubeUrl(rawUrl);
+      if (!parsed) {
+        setVideoAddError('الرابط غير مدعوم — تأكد إنه رابط يوتيوب صحيح (فيديو، Shorts، أو Playlist)');
+        return;
+      }
+
+      const duplicate = safeVideos.find(
+        (v) =>
+          (parsed.videoId && v.videoId === parsed.videoId && (v.playlistId || null) === (parsed.playlistId || null)) ||
+          (!parsed.videoId && parsed.playlistId && v.playlistId === parsed.playlistId)
+      );
+      if (duplicate) {
+        setActiveVideoId(duplicate.id);
+        setVideoStartAt(parsed.startSeconds || 0);
+        setVideoPlayNonce((n) => n + 1);
+        setVideoUrlInput('');
+        setVideoTitleInput('');
+        setVideoAddError('');
+        showToast('هذا الفيديو موجود بالفعل في مكتبتك — تم فتحه الآن');
+        return;
+      }
+
+      setVideoAddBusy(true);
+      setVideoAddError('');
+      let meta = null;
+      let autoChapters = [];
+      try {
+        const [metaRes, chRes] = await Promise.all([
+          window.VideoStudio.fetchMetadata(parsed).catch(() => null),
+          parsed.videoId
+            ? window.VideoStudio.fetchChaptersViaAppsScript(parsed.videoId).catch(() => ({ chapters: [] }))
+            : Promise.resolve({ chapters: [] }),
+        ]);
+        meta = metaRes;
+        if (chRes && Array.isArray(chRes.chapters)) autoChapters = chRes.chapters;
+      } catch (err) {}
+
+      const nowIso = new Date().toISOString();
+      const fallbackTitle =
+        parsed.kind === 'playlist' && !parsed.videoId
+          ? 'قائمة تشغيل يوتيوب (Playlist)'
+          : `فيديو يوتيوب (${parsed.videoId})`;
+      const newVideo = {
+        id: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: parsed.kind,
+        url: parsed.canonicalUrl,
+        videoId: parsed.videoId,
+        playlistId: parsed.playlistId,
+        title: String(videoTitleInput || '').trim() || (meta && meta.title) || fallbackTitle,
+        channel: (meta && meta.channel) || '',
+        thumbnail: (meta && meta.thumbnail) || parsed.thumbnail || '',
+        lesson: videoLessonInput || 'عام',
+        notes: [],
+        chapters: autoChapters,
+        addedAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setVideos((prev) => [newVideo, ...(Array.isArray(prev) ? prev : [])]);
+      setActiveVideoId(newVideo.id);
+      setActiveChapterSec(null);
+      setChaptersPasteOpen(false);
+      setChaptersStatusMsg('');
+      setVideoStartAt(parsed.startSeconds || 0);
+      setVideoPlayNonce((n) => n + 1);
+      setVideoUrlInput('');
+      setVideoTitleInput('');
+      setVideoAddBusy(false);
+      showToast(
+        autoChapters.length > 0
+          ? `تمت إضافة الفيديو وجلب ${autoChapters.length} فصول تلقائياً ✓`
+          : newVideo.kind === 'playlist'
+          ? 'تمت إضافة قائمة التشغيل إلى استوديو الفيديوهات ✓'
+          : 'تمت إضافة الفيديو إلى استوديو الفيديوهات ✓'
+      );
+    };
+
+    const handleDeleteVideo = (id) => {
+      setVideos((prev) => {
+        const next = (Array.isArray(prev) ? prev : []).filter((v) => v.id !== id);
+        if (activeVideoId === id) {
+          setActiveVideoId(next[0] ? next[0].id : null);
+          setVideoStartAt(0);
+        }
+        return next;
+      });
+      showToast('تم حذف الفيديو من مكتبتك');
+    };
+
+    const handleAddVideoNote = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      if (!activeVideo) return;
+      const text = String(videoNoteText || '').trim();
+      if (!text) return;
+      const secs =
+        window.VideoStudio && videoNoteTime.trim()
+          ? window.VideoStudio.parseTimestampToSeconds(videoNoteTime)
+          : null;
+      const formattedTime =
+        secs !== null && window.VideoStudio
+          ? window.VideoStudio.formatSecondsToTimestamp(secs)
+          : '';
+      const noteObj = {
+        id: `vn-${Date.now()}`,
+        time: formattedTime,
+        seconds: secs,
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      const nowIso = new Date().toISOString();
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) => {
+          if (v.id !== activeVideo.id) return v;
+          const nextNotes = [noteObj, ...(Array.isArray(v.notes) ? v.notes : [])];
+          return { ...v, notes: nextNotes, updatedAt: nowIso };
+        })
+      );
+      setVideoNoteTime('');
+      setVideoNoteText('');
+      showToast('تم حفظ الملحوظة على الفيديو ✓');
+    };
+
+    const handleDeleteVideoNote = (videoId, noteId) => {
+      const nowIso = new Date().toISOString();
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) => {
+          if (v.id !== videoId) return v;
+          return {
+            ...v,
+            notes: (Array.isArray(v.notes) ? v.notes : []).filter((n) => n.id !== noteId),
+            updatedAt: nowIso,
+          };
+        })
+      );
+    };
+
+    const handleJumpToTimestamp = (seconds) => {
+      if (seconds === null || seconds === undefined) return;
+      const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+      setActiveChapterSec(sec);
+      const sought =
+        window.VideoStudio && videoIframeRef.current
+          ? window.VideoStudio.seekIframePlayer(videoIframeRef.current, sec)
+          : false;
+      if (!sought) {
+        setVideoStartAt(sec);
+        setVideoPlayNonce((n) => n + 1);
+      }
+      if (window.innerWidth < 1024 && videoPlayerRef.current) {
+        videoPlayerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+
+    const handleFetchVideoChapters = async () => {
+      if (!activeVideo || !activeVideo.videoId || !window.VideoStudio) return;
+      setChaptersBusy(true);
+      setChaptersStatusMsg('');
+      const res = await window.VideoStudio.fetchChaptersViaAppsScript(activeVideo.videoId);
+      setChaptersBusy(false);
+      if (res && res.supported && res.chapters.length > 0) {
+        const nowIso = new Date().toISOString();
+        setVideos((prev) =>
+          (Array.isArray(prev) ? prev : []).map((v) =>
+            v.id === activeVideo.id ? { ...v, chapters: res.chapters, updatedAt: nowIso } : v
+          )
+        );
+        setChaptersPasteOpen(false);
+        showToast(`تم جلب ${res.chapters.length} فصول من يوتيوب تلقائياً ✓`);
+      } else if (res && res.supported && res.chapters.length === 0) {
+        setChaptersStatusMsg('لم يعثر يوتيوب على فصول لهذا الفيديو — يمكنك لصقها يدوياً من وصف الفيديو بالزر المجاور.');
+      } else {
+        setChaptersStatusMsg('للجلب التلقائي من يوتيوب حدّث Code.gs، أو استخدم زر "لصق فصول" الآن فوراً.');
+        setChaptersPasteOpen(true);
+      }
+    };
+
+    const handleImportPastedChapters = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      if (!activeVideo || !window.VideoStudio) return;
+      const parsed = window.VideoStudio.parseChaptersFromText(chaptersPasteText);
+      if (parsed.length === 0) {
+        setChaptersStatusMsg('لم يتم العثور على توقيتات صالحة — الصق نصاً مثل: 00:00 المقدمة / 01:45 التحيات');
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) =>
+          v.id === activeVideo.id ? { ...v, chapters: parsed, updatedAt: nowIso } : v
+        )
+      );
+      setChaptersPasteText('');
+      setChaptersPasteOpen(false);
+      setChaptersStatusMsg('');
+      showToast(`تم استخراج ${parsed.length} فصول بنجاح ✓`);
+    };
+
+    const handleClearVideoChapters = () => {
+      if (!activeVideo) return;
+      const nowIso = new Date().toISOString();
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) =>
+          v.id === activeVideo.id ? { ...v, chapters: [], updatedAt: nowIso } : v
+        )
+      );
+      setActiveChapterSec(null);
+    };
+
     // Quick In-App Translator (3-Layer: Local Sheet -> Apps Script Google Translate -> MyMemory)
     const trLocalMatches = useMemo(() => {
       if (!translatorOpen || !window.AppTranslator) return [];
@@ -2185,6 +2448,9 @@
             }
             if (parsed.progress && typeof parsed.progress === 'object') {
               setProgress(parsed.progress);
+            }
+            if (Array.isArray(parsed.videos)) {
+              setVideos(parsed.videos);
             }
           } else {
             throw new Error('Invalid format');
@@ -2842,6 +3108,12 @@
           { id: 'summary', label: 'المفردات والجمل', Icon: Layers, count: items.length },
           { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
           { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
+          {
+            id: 'videos',
+            label: 'فيديوهات يوتيوب',
+            Icon: Video,
+            count: safeVideos.length > 0 ? safeVideos.length : undefined,
+          },
         ];
         return html`
           <div className="flex items-center justify-between gap-2">
@@ -3353,7 +3625,7 @@
                       <${Layers} className="w-4 h-4" />
                       <span>المفردات والجمل</span>
                     </button>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick=${() => {
@@ -3361,9 +3633,10 @@
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                        className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
+                        title="الحروف والتراكيب الصوتية"
                       >
-                        الحروف الصوتية
+                        الصوتيات
                       </button>
                       <button
                         type="button"
@@ -3372,9 +3645,23 @@
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                        className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
+                        title="الفوائد والتصويبات اللغوية"
                       >
-                        الفوائد اللغوية
+                        الفوائد
+                      </button>
+                      <button
+                        type="button"
+                        data-canvas-id="home-videos-btn"
+                        onClick=${() => {
+                          setActiveTab('videos');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
+                        title="استوديو فيديوهات يوتيوب"
+                      >
+                        فيديوهات${safeVideos.length > 0 ? ` (${safeVideos.length})` : ''}
                       </button>
                     </div>
                   </div>
@@ -6876,6 +7163,536 @@
             </main>
           `}
 
+          <!-- SECTION 5: YOUTUBE VIDEO STUDY STUDIO -->
+          ${activeTab === 'videos' &&
+          (() => {
+            const embedUrl =
+              activeVideo && window.VideoStudio
+                ? window.VideoStudio.buildEmbedUrl(activeVideo, {
+                    startSeconds: videoStartAt,
+                    autoplay: videoPlayNonce > 0 && videoStartAt > 0,
+                  })
+                : '';
+            const activeChapters =
+              activeVideo && Array.isArray(activeVideo.chapters) ? activeVideo.chapters : [];
+
+            return html`
+              <main data-canvas-id="videos-section" className="space-y-4">
+                ${renderSectionSubBar('library')}
+
+                <!-- Top Add YouTube Video / Playlist Bar -->
+                <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                      >
+                        <${Video} className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm sm:text-base font-bold leading-tight">
+                          استوديو فيديوهات يوتيوب للمذاكرة
+                        </h2>
+                        <p className="text-[11px] text-slate-500">
+                          الصق رابط أي فيديو أو قائمة تشغيل (Playlist) — وتعلم مع الفصول والمترجم الفوري والقاموس في نفس الشاشة
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <form onSubmit=${handleAddVideo} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      data-canvas-id="video-url-input"
+                      value=${videoUrlInput}
+                      onChange=${(e) => {
+                        setVideoUrlInput(e.target.value);
+                        if (videoAddError) setVideoAddError('');
+                      }}
+                      placeholder="https://www.youtube.com/watch?v=... أو رابط Playlist"
+                      className="sm:col-span-5 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
+                    />
+                    <input
+                      type="text"
+                      value=${videoTitleInput}
+                      onChange=${(e) => setVideoTitleInput(e.target.value)}
+                      placeholder="عنوان اختياري (يُجلب تلقائياً)"
+                      className="sm:col-span-3 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
+                    />
+                    <select
+                      value=${videoLessonInput}
+                      onChange=${(e) => setVideoLessonInput(e.target.value)}
+                      className="sm:col-span-2 px-2.5 py-2 rounded-xl border border-black/[0.14] text-sm font-medium bg-white"
+                    >
+                      <option value="عام">عام</option>
+                      ${lessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                    </select>
+                    <button
+                      type="submit"
+                      data-canvas-id="video-add-btn"
+                      disabled=${videoAddBusy}
+                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                      className="sm:col-span-2 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold shadow-xs hover:opacity-95 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      ${videoAddBusy
+                        ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الجلب...</span>`
+                        : html`<${Plus} className="w-4 h-4" /><span>إضافة</span>`}
+                    </button>
+                  </form>
+
+                  ${videoAddError &&
+                  html`
+                    <div
+                      style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
+                      className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2"
+                    >
+                      <${XCircle} className="w-4 h-4 shrink-0" />
+                      <span>${videoAddError}</span>
+                    </div>
+                  `}
+                </div>
+
+                ${safeVideos.length === 0
+                  ? html`
+                      <div className="app-card bg-white rounded-2xl border p-8 sm:p-10 text-center space-y-3">
+                        <div
+                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                          className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+                        >
+                          <${Video} className="w-7 h-7" />
+                        </div>
+                        <h3 className="text-base sm:text-lg font-bold">مكتبة الفيديوهات جاهزة لدروسك!</h3>
+                        <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
+                          انسخ رابط أي فيديو ألماني بتذاكر منه من يوتيوب — أو الأفضل: اعمل <strong>قائمة تشغيل (Playlist)</strong> على حسابك في يوتيوب (حتى لو خليتها <strong>غير مدرجة / Unlisted</strong>) والصق رابطها هنا مرة واحدة، وكل فيديو تضيفه لها على يوتيوب هيظهرلك هنا تلقائياً بأمان كامل وبدون أي تسجيل دخول!
+                        </p>
+                      </div>
+                    `
+                  : html`
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                        <!-- Main Player + Study Tools + Timestamp Notes (8 cols on desktop) -->
+                        <div className="lg:col-span-8 space-y-3.5 min-w-0">
+                          ${activeVideo &&
+                          html`
+                            <div
+                              ref=${videoPlayerRef}
+                              data-canvas-id="video-player-card"
+                              className="app-card bg-white rounded-2xl border overflow-hidden"
+                            >
+                              <!-- 16:9 Official YouTube Embedded Player -->
+                              <div className="relative w-full bg-black" style=${{ aspectRatio: '16 / 9' }}>
+                                ${embedUrl &&
+                                html`
+                                  <iframe
+                                    ref=${videoIframeRef}
+                                    key=${`${activeVideo.id}-${videoPlayNonce}`}
+                                    src=${embedUrl}
+                                    title=${activeVideo.title || 'YouTube Video Player'}
+                                    className="w-full h-full border-0"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                    referrerPolicy="strict-origin-when-cross-origin"
+                                    allowFullScreen
+                                  />
+                                `}
+                              </div>
+
+                              <!-- Video Title + Instant Side-by-Side Study Toolbar -->
+                              <div className="p-3.5 sm:p-4 space-y-3">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                                      <span
+                                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                        className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                      >
+                                        ${activeVideo.lesson || 'عام'}
+                                      </span>
+                                      ${activeVideo.playlistId &&
+                                      html`
+                                        <span
+                                          style=${{ backgroundColor: THEME.status.info.bg, color: THEME.status.info.fg }}
+                                          className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                        >
+                                          قائمة تشغيل (Playlist)
+                                        </span>
+                                      `}
+                                      ${activeVideo.channel &&
+                                      html`<span className="text-xs text-slate-500 font-medium">${activeVideo.channel}</span>`}
+                                    </div>
+                                    <h3 className="text-sm sm:text-base font-bold leading-snug break-words">
+                                      ${activeVideo.title}
+                                    </h3>
+                                  </div>
+                                </div>
+
+                                <!-- Study Actions Right Under Video (Without Leaving or Resetting Video!) -->
+                                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.08]">
+                                  <button
+                                    type="button"
+                                    data-canvas-id="video-open-translator-btn"
+                                    onClick=${() => setTranslatorOpen(true)}
+                                    style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95"
+                                  >
+                                    <${Languages} className="w-3.5 h-3.5" />
+                                    <span>ترجم كلمة سمعتها</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    data-canvas-id="video-add-word-btn"
+                                    onClick=${openAddDrawer}
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold hover:opacity-90"
+                                  >
+                                    <${Plus} className="w-3.5 h-3.5" />
+                                    <span>إضافة كلمة لقاموسي</span>
+                                  </button>
+
+                                  <a
+                                    href=${activeVideo.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold hover:opacity-90 mr-auto"
+                                    title="فتح الفيديو في يوتيوب"
+                                  >
+                                    <${ExternalLink} className="w-3.5 h-3.5" />
+                                    <span>فتح في يوتيوب</span>
+                                  </a>
+                                </div>
+                              </div>
+                            </div>
+
+                            <!-- Interactive Video Chapters (YouTube Sections) -->
+                            <div
+                              data-canvas-id="video-chapters-card"
+                              className="app-card bg-white rounded-2xl border p-4 space-y-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="text-sm font-bold flex items-center gap-1.5">
+                                  <${List} className="w-4 h-4" style=${{ color: THEME.primary }} />
+                                  <span>فصول الفيديو (Chapters)${activeChapters.length > 0 ? ` (${activeChapters.length})` : ''}</span>
+                                </h4>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  ${activeVideo.videoId &&
+                                  html`
+                                    <button
+                                      type="button"
+                                      data-canvas-id="video-chapters-auto-btn"
+                                      disabled=${chaptersBusy}
+                                      onClick=${handleFetchVideoChapters}
+                                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold hover:opacity-90 disabled:opacity-60"
+                                    >
+                                      <${RefreshCw} className=${`w-3.5 h-3.5 ${chaptersBusy ? 'animate-spin' : ''}`} />
+                                      <span>${chaptersBusy ? 'جاري الجلب...' : 'جلب تلقائي'}</span>
+                                    </button>
+                                  `}
+                                  <button
+                                    type="button"
+                                    data-canvas-id="video-chapters-paste-toggle"
+                                    onClick=${() => {
+                                      setChaptersPasteOpen((prev) => !prev);
+                                      setChaptersStatusMsg('');
+                                    }}
+                                    style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold hover:opacity-90"
+                                  >
+                                    <${Plus} className="w-3.5 h-3.5" />
+                                    <span>لصق فصول</span>
+                                  </button>
+                                  ${activeChapters.length > 0 &&
+                                  html`
+                                    <button
+                                      type="button"
+                                      onClick=${handleClearVideoChapters}
+                                      className="px-2 py-1.5 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-red-600"
+                                      title="مسح قائمة الفصول"
+                                    >
+                                      مسح
+                                    </button>
+                                  `}
+                                </div>
+                              </div>
+
+                              ${chaptersStatusMsg &&
+                              html`
+                                <div
+                                  style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                                  className="px-3 py-2 rounded-xl text-xs font-medium"
+                                >
+                                  ${chaptersStatusMsg}
+                                </div>
+                              `}
+
+                              ${chaptersPasteOpen &&
+                              html`
+                                <form onSubmit=${handleImportPastedChapters} className="space-y-2">
+                                  <textarea
+                                    rows=${4}
+                                    data-canvas-id="video-chapters-textarea"
+                                    dir="auto"
+                                    value=${chaptersPasteText}
+                                    onChange=${(e) => setChaptersPasteText(e.target.value)}
+                                    placeholder=${'الصق فصول الفيديو أو وصف الفيديو من يوتيوب هنا، مثلاً:\n00:00 المقدمة\n01:25 التحيات الصباحية\n04:10 تصريف الفعل sein'}
+                                    className="w-full px-3 py-2 rounded-xl border border-black/[0.14] text-xs sm:text-sm focus:outline-none focus:border-teal-600"
+                                  />
+                                  <div className="flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick=${() => setChaptersPasteOpen(false)}
+                                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200"
+                                    >
+                                      إلغاء
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      data-canvas-id="video-chapters-extract-btn"
+                                      disabled=${!chaptersPasteText.trim()}
+                                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                      className="px-4 py-1.5 rounded-xl text-xs font-bold hover:opacity-95 disabled:opacity-50"
+                                    >
+                                      استخراج الفصول
+                                    </button>
+                                  </div>
+                                </form>
+                              `}
+
+                              ${activeChapters.length > 0
+                                ? html`
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pl-0.5">
+                                      ${activeChapters.map((ch, idx) => {
+                                        const isActiveCh = activeChapterSec === ch.seconds;
+                                        return html`
+                                          <button
+                                            key=${`${ch.seconds}-${idx}`}
+                                            type="button"
+                                            data-canvas-id=${`video-chapter-btn-${idx}`}
+                                            onClick=${() => handleJumpToTimestamp(ch.seconds)}
+                                            style=${
+                                              isActiveCh
+                                                ? {
+                                                    backgroundColor: THEME.primary,
+                                                    color: THEME.primaryFg,
+                                                    borderColor: THEME.primary,
+                                                  }
+                                                : {
+                                                    backgroundColor: THEME.lane,
+                                                    color: THEME.fg,
+                                                    borderColor: 'transparent',
+                                                  }
+                                            }
+                                            className="flex items-center gap-2 px-3 py-2 rounded-xl border text-right hover:opacity-95 transition-all min-w-0"
+                                          >
+                                            <span
+                                              style=${
+                                                isActiveCh
+                                                  ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#FFFFFF' }
+                                                  : { backgroundColor: THEME.card, color: THEME.primary }
+                                              }
+                                              className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0"
+                                            >
+                                              ${ch.time}
+                                            </span>
+                                            <span dir="auto" className="text-xs font-semibold truncate flex-1">
+                                              ${ch.title}
+                                            </span>
+                                          </button>
+                                        `;
+                                      })}
+                                    </div>
+                                  `
+                                : !chaptersPasteOpen &&
+                                  html`
+                                    <p className="text-xs text-slate-500">
+                                      اضغط <strong>"جلب تلقائي"</strong> لسحب فصول الفيديو من يوتيوب، أو <strong>"لصق فصول"</strong> للصق التوقيتات من وصف الفيديو والتنقّل بينها فوراً بدون إعادة تحميل الفيديو.
+                                    </p>
+                                  `}
+                            </div>
+
+                            <!-- Timestamped Study Notes for Active Video -->
+                            <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className="text-sm font-bold flex items-center gap-1.5">
+                                  <${Clock} className="w-4 h-4" style=${{ color: THEME.primary }} />
+                                  <span>ملاحظاتك على هذا الفيديو (${(activeVideo.notes || []).length})</span>
+                                </h4>
+                                <span className="text-[11px] text-slate-500">اضغط على أي توقيت للانتقال إليه مباشرة</span>
+                              </div>
+
+                              <form onSubmit=${handleAddVideoNote} className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  data-canvas-id="video-note-time-input"
+                                  value=${videoNoteTime}
+                                  onChange=${(e) => setVideoNoteTime(e.target.value)}
+                                  placeholder="04:20"
+                                  className="sm:w-24 px-3 py-2 rounded-xl border border-black/[0.14] text-sm font-mono text-center focus:outline-none focus:border-teal-600"
+                                  title="توقيت اختياري مثل 04:20"
+                                />
+                                <input
+                                  type="text"
+                                  data-canvas-id="video-note-text-input"
+                                  value=${videoNoteText}
+                                  onChange=${(e) => setVideoNoteText(e.target.value)}
+                                  placeholder="اكتب قاعدة أو جملة مهمة سمعتها في الفيديو..."
+                                  className="flex-1 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
+                                />
+                                <button
+                                  type="submit"
+                                  data-canvas-id="video-note-save-btn"
+                                  disabled=${!videoNoteText.trim()}
+                                  style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:opacity-95 disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  حفظ الملحوظة
+                                </button>
+                              </form>
+
+                              ${Array.isArray(activeVideo.notes) && activeVideo.notes.length > 0 &&
+                              html`
+                                <div className="space-y-1.5 pt-1">
+                                  ${activeVideo.notes.map(
+                                    (n) => html`
+                                      <div
+                                        key=${n.id}
+                                        style=${{ backgroundColor: THEME.lane }}
+                                        className="px-3 py-2 rounded-xl flex items-start justify-between gap-2 text-xs sm:text-sm"
+                                      >
+                                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                                          ${n.time &&
+                                          html`
+                                            <button
+                                              type="button"
+                                              onClick=${() => handleJumpToTimestamp(n.seconds)}
+                                              style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                              className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0 hover:opacity-90"
+                                              title="الانتقال لهذا التوقيت في الفيديو"
+                                            >
+                                              ⏱ ${n.time}
+                                            </button>
+                                          `}
+                                          <span className="font-medium leading-relaxed break-words">${n.text}</span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick=${() => handleDeleteVideoNote(activeVideo.id, n.id)}
+                                          className="p-1 rounded-lg text-slate-400 hover:text-red-600 shrink-0"
+                                          title="حذف الملحوظة"
+                                        >
+                                          <${Trash2} className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    `
+                                  )}
+                                </div>
+                              `}
+                            </div>
+                          `}
+                        </div>
+
+                        <!-- Saved Video Library Sidebar (4 cols on desktop) -->
+                        <div className="lg:col-span-4 app-card bg-white rounded-2xl border p-3.5 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold">قائمة فيديوهاتك (${filteredVideos.length})</h3>
+                            <select
+                              value=${videoLessonFilter}
+                              onChange=${(e) => setVideoLessonFilter(e.target.value)}
+                              className="px-2 py-1 rounded-lg border border-black/[0.12] text-xs font-medium bg-white max-w-[140px]"
+                            >
+                              <option value="الكل">كل الدروس</option>
+                              <option value="عام">عام</option>
+                              ${lessons.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}
+                            </select>
+                          </div>
+
+                          <div className="relative">
+                            <${Search} className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value=${videoSearch}
+                              onChange=${(e) => setVideoSearch(e.target.value)}
+                              placeholder="ابحث في فيديوهاتك أو ملاحظاتك..."
+                              className="w-full pr-8 pl-3 py-1.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm focus:outline-none focus:border-teal-600"
+                            />
+                          </div>
+
+                          <div className="space-y-2 max-h-[540px] overflow-y-auto pl-0.5">
+                            ${filteredVideos.map((v) => {
+                              const isCurrent = activeVideo && activeVideo.id === v.id;
+                              return html`
+                                <div
+                                  key=${v.id}
+                                  style=${
+                                    isCurrent
+                                      ? { backgroundColor: THEME.lane, borderColor: THEME.primary }
+                                      : { backgroundColor: THEME.card, borderColor: 'rgba(0,0,0,0.08)' }
+                                  }
+                                  className="rounded-xl border p-2 flex items-start gap-2.5 transition-colors"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick=${() => {
+                                      setActiveVideoId(v.id);
+                                      setActiveChapterSec(null);
+                                      setChaptersPasteOpen(false);
+                                      setChaptersStatusMsg('');
+                                      setVideoStartAt(0);
+                                      setVideoPlayNonce((n) => n + 1);
+                                      if (window.innerWidth < 1024 && videoPlayerRef.current) {
+                                        videoPlayerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                      }
+                                    }}
+                                    className="flex items-start gap-2.5 flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
+                                  >
+                                    <div
+                                      className="w-24 rounded-lg overflow-hidden bg-slate-900 shrink-0 relative flex items-center justify-center"
+                                      style=${{ aspectRatio: '16 / 9' }}
+                                    >
+                                      ${v.thumbnail
+                                        ? html`<img src=${v.thumbnail} alt="" className="w-full h-full object-cover" loading="lazy" />`
+                                        : html`<${Video} className="w-5 h-5 text-white/80" />`}
+                                      ${v.playlistId &&
+                                      html`
+                                        <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-black/75 text-white text-[9px] font-bold">
+                                          Playlist
+                                        </span>
+                                      `}
+                                    </div>
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="text-xs font-bold leading-snug line-clamp-2 break-words">
+                                        ${v.title}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500">
+                                        <span>${v.lesson || 'عام'}</span>
+                                        ${Array.isArray(v.notes) && v.notes.length > 0 &&
+                                        html`<span>• ${v.notes.length} ملاحظة</span>`}
+                                      </div>
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick=${() => handleDeleteVideo(v.id)}
+                                    className="p-1 rounded-lg text-slate-400 hover:text-red-600 shrink-0"
+                                    title="حذف الفيديو"
+                                  >
+                                    <${Trash2} className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              `;
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    `}
+              </main>
+            `;
+          })()}
+
           <!-- Slide-Over Inspector / CRUD Drawer -->
           ${drawerOpen &&
           html`
@@ -7218,13 +8035,13 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.23'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.24'})</span>
                   </button>
 
                   <button
                     type="button"
                     onClick=${() => {
-                      window.AppStorage.exportBackupJson(data, examHistory, mistakesMap, progress);
+                      window.AppStorage.exportBackupJson(data, examHistory, mistakesMap, progress, safeVideos);
                       showToast('تم تنزيل النسخة الاحتياطية (JSON)');
                     }}
                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
@@ -7817,6 +8634,9 @@
     const [dataset, setDataset] = useState(() => window.AppStorage.loadInitialData());
     const [mistakesMap, setMistakesMapState] = useState(() => window.AppStorage.loadMistakes());
     const [examHistory, setExamHistoryState] = useState(() => window.AppStorage.loadExamHistory());
+    const [videos, setVideosState] = useState(() =>
+      window.AppStorage.loadVideos ? window.AppStorage.loadVideos() : []
+    );
     const activeTheme = themeMode === 'dark' ? DARK_THEME : LIGHT_THEME;
 
     useEffect(() => {
@@ -7876,14 +8696,17 @@
       return () => window.removeEventListener('app-update-available', onUpdateReady);
     }, []);
     const mistakesSaveTimerRef = useRef(null);
+    const videosSaveTimerRef = useRef(null);
     const datasetRef = useRef(dataset);
     const mistakesRef = useRef(mistakesMap);
     const examsRef = useRef(examHistory);
+    const videosRef = useRef(videos);
     const cloudPinRef = useRef(cloudPin);
 
     useEffect(() => { datasetRef.current = dataset; }, [dataset]);
     useEffect(() => { mistakesRef.current = mistakesMap; }, [mistakesMap]);
     useEffect(() => { examsRef.current = examHistory; }, [examHistory]);
+    useEffect(() => { videosRef.current = videos; }, [videos]);
     useEffect(() => { cloudPinRef.current = cloudPin; }, [cloudPin]);
 
     const flashShellToast = (msg) => {
@@ -7945,11 +8768,38 @@
       });
     };
 
+    const pushCloudVideos = (nextList) => {
+      const pin = cloudPinRef.current;
+      if (!pin || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      if (videosSaveTimerRef.current) clearTimeout(videosSaveTimerRef.current);
+      videosSaveTimerRef.current = setTimeout(async () => {
+        setCloudSaving(true);
+        try {
+          await window.SheetSync.postCloudAction('save_videos', { videos: nextList }, pin);
+        } catch (err) {
+          if (err && String(err.message) === 'INVALID_PIN') {
+            handleInvalidPinDetected();
+          }
+        } finally {
+          setCloudSaving(false);
+        }
+      }, 500);
+    };
+
     const setExamHistory = (updater) => {
       setExamHistoryState((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
         window.AppStorage.saveExamHistory(next);
         pushCloudExams(next);
+        return next;
+      });
+    };
+
+    const setVideos = (updater) => {
+      setVideosState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        if (window.AppStorage.saveVideos) window.AppStorage.saveVideos(next);
+        pushCloudVideos(next);
         return next;
       });
     };
@@ -7972,12 +8822,14 @@
         let freshSheets = null;
         let cloudMistakes = null;
         let cloudExams = null;
+        let cloudVideos = null;
 
         try {
           const cloud = await window.SheetSync.fetchCloudState();
           freshSheets = cloud.sheets;
           cloudMistakes = cloud.mistakes || {};
           cloudExams = cloud.examHistory || [];
+          if (Array.isArray(cloud.videos)) cloudVideos = cloud.videos;
         } catch (cloudErr) {
           // Fallback to GViz CSV read-only if Apps Script is temporarily unreachable
           freshSheets = await window.SheetSync.fetchLiveSheetData();
@@ -7998,6 +8850,7 @@
         let needPushProgress = false;
         let finalMistakes = mistakesRef.current;
         let finalExams = examsRef.current;
+        let finalVideos = videosRef.current;
 
         if (cloudMistakes !== null) {
           const mRes = window.SheetSync.mergeMistakes(cloudMistakes, mistakesRef.current);
@@ -8019,11 +8872,21 @@
           if (eRes.localHadExtra) needPushProgress = true;
         }
 
-        // If local device had offline mistakes/exams not yet in Google Sheet, push them now
+        if (cloudVideos !== null && window.VideoStudio) {
+          const vRes = window.VideoStudio.mergeVideos(cloudVideos, videosRef.current);
+          finalVideos = vRes.merged;
+          if (JSON.stringify(finalVideos) !== JSON.stringify(videosRef.current)) {
+            setVideosState(finalVideos);
+            if (window.AppStorage.saveVideos) window.AppStorage.saveVideos(finalVideos);
+          }
+          if (vRes.localHadExtra) needPushProgress = true;
+        }
+
+        // If local device had offline mistakes/exams/videos not yet in Google Sheet, push them now
         if (needPushProgress && cloudPinRef.current) {
           window.SheetSync.postCloudAction(
             'save_all_progress',
-            { mistakes: finalMistakes, examHistory: finalExams },
+            { mistakes: finalMistakes, examHistory: finalExams, videos: finalVideos },
             cloudPinRef.current
           ).catch(() => {});
         }
@@ -8272,6 +9135,8 @@
           onToggleTheme=${handleToggleTheme}
           progress=${progress}
           setProgress=${setProgress}
+          videos=${videos}
+          setVideos=${setVideos}
         />
       </${React.Fragment}>
     `;

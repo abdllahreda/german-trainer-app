@@ -7,6 +7,7 @@
   const CLOUD_PIN_KEY = 'german_trainer_cloud_pin_v1';
   const THEME_KEY = 'german_trainer_theme_v1';
   const PROGRESS_KEY = 'german_trainer_progress_v1';
+  const VIDEOS_KEY = 'german_trainer_videos_v1';
 
   function cloneData(val) {
     return JSON.parse(JSON.stringify(val));
@@ -156,7 +157,24 @@
     } catch (e) {}
   }
 
-  function exportBackupJson(dataset, examHistory, mistakesMap, progress) {
+  function loadVideos() {
+    try {
+      const saved = localStorage.getItem(VIDEOS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function saveVideos(list) {
+    try {
+      localStorage.setItem(VIDEOS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch (e) {}
+  }
+
+  function exportBackupJson(dataset, examHistory, mistakesMap, progress, videos) {
     const payload = {
       app: 'german-trainer-app',
       exportedAt: new Date().toISOString(),
@@ -164,6 +182,7 @@
       examHistory: examHistory || [],
       mistakes: mistakesMap || {},
       progress: progress || null,
+      videos: Array.isArray(videos) ? videos : [],
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -196,6 +215,8 @@
     saveTheme,
     loadProgress,
     saveProgress,
+    loadVideos,
+    saveVideos,
     exportBackupJson,
   };
 })();

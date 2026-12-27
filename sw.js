@@ -1,23 +1,24 @@
-const CACHE_NAME = 'german-trainer-v28';
+const CACHE_NAME = 'german-trainer-v29';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=28',
+  './styles.css?v=29',
   './manifest.webmanifest',
   './vendor/react.min.js',
   './vendor/react-dom.min.js',
   './vendor/htm.min.js',
   './vendor/tailwind.min.js',
-  './data/initialData.js?v=28',
-  './src/icons.js?v=28',
-  './src/storage.js?v=28',
-  './src/sheetSync.js?v=28',
-  './src/mistakeBank.js?v=28',
-  './src/progressTracker.js?v=28',
-  './src/verbConjugator.js?v=28',
-  './src/translator.js?v=28',
-  './src/useStickyHeader.js?v=28',
-  './src/App.js?v=28',
+  './data/initialData.js?v=29',
+  './src/icons.js?v=29',
+  './src/storage.js?v=29',
+  './src/sheetSync.js?v=29',
+  './src/mistakeBank.js?v=29',
+  './src/progressTracker.js?v=29',
+  './src/verbConjugator.js?v=29',
+  './src/translator.js?v=29',
+  './src/videoStudio.js?v=29',
+  './src/useStickyHeader.js?v=29',
+  './src/App.js?v=29',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -51,7 +52,10 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname.includes('google.com') ||
     url.hostname.includes('googleusercontent.com') ||
-    url.hostname.includes('mymemory.translated.net')
+    url.hostname.includes('mymemory.translated.net') ||
+    url.hostname.includes('noembed.com') ||
+    url.hostname.includes('youtube.com') ||
+    url.hostname.includes('ytimg.com')
   ) {
     return;
   }

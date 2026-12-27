@@ -19,6 +19,7 @@ const SHEET_NAMES = {
   NOTES: 'فوائد وتصويبات لغوية',
   MISTAKES: 'بنك الأخطاء',
   EXAMS: 'سجل الامتحانات',
+  VIDEOS: 'مكتبة الفيديوهات',
 };
 
 function jsonResponse(obj) {
@@ -203,6 +204,197 @@ function writeExamHistory(ss, history) {
   sh.getRange(2, 1, rows.length, 6).setValues(rows);
 }
 
+function getOrCreateVideosSheet(ss) {
+  let sh = ss.getSheetByName(SHEET_NAMES.VIDEOS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_NAMES.VIDEOS);
+    sh.setRightToLeft(true);
+    const headers = [
+      'المعرّف',
+      'النوع',
+      'العنوان',
+      'القناة',
+      'الرابط',
+      'videoId',
+      'playlistId',
+      'الصورة',
+      'الدرس',
+      'الملاحظات (JSON)',
+      'تاريخ الإضافة',
+      'آخر تحديث',
+      'الفصول (JSON)',
+    ];
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, 1, headers.length)
+      .setBackground('#3D8C80')
+      .setFontColor('#FFFFFF')
+      .setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function readVideosList(ss) {
+  const sh = ss.getSheetByName(SHEET_NAMES.VIDEOS);
+  if (!sh) return [];
+  const values = sh.getDataRange().getDisplayValues();
+  const list = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const id = String(r[0] || '').trim();
+    if (!id) continue;
+    let notes = [];
+    try {
+      const parsedNotes = JSON.parse(String(r[9] || '[]'));
+      if (Array.isArray(parsedNotes)) notes = parsedNotes;
+    } catch (e) {}
+    let chapters = [];
+    try {
+      const parsedCh = JSON.parse(String(r[12] || '[]'));
+      if (Array.isArray(parsedCh)) chapters = parsedCh;
+    } catch (e) {}
+    list.push({
+      id,
+      kind: String(r[1] || 'video'),
+      title: String(r[2] || ''),
+      channel: String(r[3] || ''),
+      url: String(r[4] || ''),
+      videoId: String(r[5] || '') || null,
+      playlistId: String(r[6] || '') || null,
+      thumbnail: String(r[7] || ''),
+      lesson: String(r[8] || 'عام'),
+      notes,
+      chapters,
+      addedAt: String(r[10] || ''),
+      updatedAt: String(r[11] || ''),
+    });
+  }
+  return list;
+}
+
+function writeVideosList(ss, videos) {
+  const sh = getOrCreateVideosSheet(ss);
+  // Ensure header column 13 exists on already-created sheets
+  if (sh.getLastColumn() < 13) {
+    sh.getRange(1, 13).setValue('الفصول (JSON)').setBackground('#3D8C80').setFontColor('#FFFFFF').setFontWeight('bold');
+  }
+  const lastRow = sh.getLastRow();
+  if (lastRow > 1) {
+    sh.getRange(2, 1, lastRow - 1, 13).clearContent();
+  }
+  const list = Array.isArray(videos) ? videos : [];
+  if (list.length === 0) return;
+
+  const rows = list.map((v) => [
+    String(v.id || ''),
+    String(v.kind || 'video'),
+    String(v.title || ''),
+    String(v.channel || ''),
+    String(v.url || ''),
+    String(v.videoId || ''),
+    String(v.playlistId || ''),
+    String(v.thumbnail || ''),
+    String(v.lesson || 'عام'),
+    JSON.stringify(Array.isArray(v.notes) ? v.notes : []),
+    String(v.addedAt || ''),
+    String(v.updatedAt || ''),
+    JSON.stringify(Array.isArray(v.chapters) ? v.chapters : []),
+  ]);
+  sh.getRange(2, 1, rows.length, 13).setValues(rows);
+}
+
+function formatChapterSeconds(totalSec) {
+  const n = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const s = n % 60;
+  const m = Math.floor((n / 60) % 60);
+  const h = Math.floor(n / 3600);
+  const pad = (x) => (x < 10 ? '0' + x : String(x));
+  return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : pad(m) + ':' + pad(s);
+}
+
+function parseChaptersFromDescription(descText) {
+  const lines = String(descText || '').split(/\r?\n/);
+  const bySec = {};
+  const rx = /(?:^|[\s(\[])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[\s)\]]|$)/;
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i].trim();
+    if (!rawLine) continue;
+    const m = rawLine.match(rx);
+    if (!m) continue;
+    const h = m[1] ? parseInt(m[1], 10) : 0;
+    const min = parseInt(m[2], 10);
+    const sec = parseInt(m[3], 10);
+    if (min >= 60 || sec >= 60) continue;
+    const totalSec = h * 3600 + min * 60 + sec;
+    const cleanedTitle = rawLine
+      .replace(m[0], ' ')
+      .replace(/^[\s\-–—|:•·.)\]]+/, '')
+      .replace(/[\s\-–—|:•·(\[]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanedTitle && bySec[totalSec] === undefined) {
+      bySec[totalSec] = {
+        time: formatChapterSeconds(totalSec),
+        seconds: totalSec,
+        title: cleanedTitle,
+      };
+    }
+  }
+  return Object.keys(bySec)
+    .map((k) => bySec[k])
+    .sort((a, b) => a.seconds - b.seconds);
+}
+
+function extractYouTubeChapters(videoId) {
+  const cleanId = String(videoId || '').trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(cleanId)) return [];
+
+  const res = UrlFetchApp.fetch('https://www.youtube.com/watch?v=' + encodeURIComponent(cleanId) + '&hl=en', {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    headers: {
+      'Accept-Language': 'en-US,en;q=0.9',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    },
+  });
+  if (res.getResponseCode() !== 200) return [];
+  const html = res.getContentText();
+
+  // Strategy 1: Official YouTube chapterRenderer JSON embedded in watch page
+  const bySec = {};
+  const chRegex = /"chapterRenderer":\{"title":\{"simpleText":"((?:\\.|[^"\\])*)"\},"timeRangeStartMillis":(\d+)/g;
+  let m;
+  while ((m = chRegex.exec(html)) !== null) {
+    try {
+      const title = JSON.parse('"' + m[1] + '"').trim();
+      const seconds = Math.floor(parseInt(m[2], 10) / 1000);
+      if (title && bySec[seconds] === undefined) {
+        bySec[seconds] = {
+          time: formatChapterSeconds(seconds),
+          seconds,
+          title,
+        };
+      }
+    } catch (e) {}
+  }
+  const fromRenderer = Object.keys(bySec)
+    .map((k) => bySec[k])
+    .sort((a, b) => a.seconds - b.seconds);
+  if (fromRenderer.length >= 2) return fromRenderer;
+
+  // Strategy 2: Parse timestamps from shortDescription in ytInitialPlayerResponse
+  const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
+  if (descMatch && descMatch[1]) {
+    try {
+      const desc = JSON.parse('"' + descMatch[1] + '"');
+      const fromDesc = parseChaptersFromDescription(desc);
+      if (fromDesc.length >= 2) return fromDesc;
+    } catch (e) {}
+  }
+
+  return fromRenderer;
+}
+
 function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
@@ -228,6 +420,17 @@ function doGet(e) {
       });
     }
 
+    if (String(params.action || '') === 'yt_chapters') {
+      const videoId = String(params.v || '').trim();
+      if (!videoId) return jsonResponse({ ok: false, error: 'MISSING_VIDEO_ID' });
+      const chapters = extractYouTubeChapters(videoId);
+      return jsonResponse({
+        ok: true,
+        videoId,
+        chapters,
+      });
+    }
+
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheets = [
       readSheetAsWrappedRows(ss, SHEET_NAMES.PHONETICS, 0),
@@ -236,6 +439,7 @@ function doGet(e) {
     ];
     const mistakes = readMistakesMap(ss);
     const examHistory = readExamHistory(ss);
+    const videos = readVideosList(ss);
 
     return jsonResponse({
       ok: true,
@@ -244,6 +448,7 @@ function doGet(e) {
       sheets,
       mistakes,
       examHistory,
+      videos,
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
@@ -274,9 +479,15 @@ function doPost(e) {
       return jsonResponse({ ok: true, action, serverTime: new Date().toISOString() });
     }
 
+    if (action === 'save_videos') {
+      writeVideosList(ss, body.videos || []);
+      return jsonResponse({ ok: true, action, serverTime: new Date().toISOString() });
+    }
+
     if (action === 'save_all_progress') {
       if (body.mistakes) writeMistakesMap(ss, body.mistakes);
       if (body.examHistory) writeExamHistory(ss, body.examHistory);
+      if (body.videos) writeVideosList(ss, body.videos);
       return jsonResponse({ ok: true, action, serverTime: new Date().toISOString() });
     }
 

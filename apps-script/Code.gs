@@ -13,6 +13,13 @@ function getWritePin() {
   return String(PropertiesService.getScriptProperties().getProperty('WRITE_PIN') || '').trim();
 }
 
+// شغّل هذه الدالة مرة واحدة فقط من زر (▶ Run / تشغيل) داخل Apps Script لمنح إذن جلب فصول يوتيوب تلقائياً
+function activateYouTubeChaptersPermission() {
+  const chapters = extractYouTubeChapters('zQCELvOP5_0');
+  Logger.log('تم تفعيل إذن يوتيوب بنجاح! عدد الفصول المستخرجة: ' + chapters.length);
+  return chapters.length;
+}
+
 const SHEET_NAMES = {
   PHONETICS: 'الحروف والتراكيب الصوتية',
   VOCAB: 'المنهج الشامل (مفردات وجمل)',
@@ -330,7 +337,7 @@ function formatChapterSeconds(totalSec) {
 function parseChaptersFromDescription(descText) {
   const lines = String(descText || '').split(/\r?\n/);
   const bySec = {};
-  const rx = /(?:^|[\s(\[])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[\s)\]]|$)/;
+  const rx = /(?:^|[\s\u00A0(\[])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?=$|[\s\u00A0\-–—|:•)\]])/;
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i].trim();
     if (!rawLine) continue;
@@ -343,8 +350,8 @@ function parseChaptersFromDescription(descText) {
     const totalSec = h * 3600 + min * 60 + sec;
     const cleanedTitle = rawLine
       .replace(m[0], ' ')
-      .replace(/^[\s\-–—|:•·.)\]]+/, '')
-      .replace(/[\s\-–—|:•·(\[]+$/, '')
+      .replace(/^[\s\u00A0\-–—|:•·.)\]]+/, '')
+      .replace(/[\s\u00A0\-–—|:•·(\[]+$/, '')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleanedTitle && bySec[totalSec] === undefined) {
@@ -360,54 +367,105 @@ function parseChaptersFromDescription(descText) {
     .sort((a, b) => a.seconds - b.seconds);
 }
 
+function collectChaptersFromJsonNode(node, bySec) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) collectChaptersFromJsonNode(node[i], bySec);
+    return;
+  }
+  if (node.chapterRenderer && node.chapterRenderer.timeRangeStartMillis !== undefined) {
+    const cr = node.chapterRenderer;
+    const title =
+      (cr.title && (cr.title.simpleText || (cr.title.runs && cr.title.runs[0] && cr.title.runs[0].text))) || '';
+    const seconds = Math.floor(Number(cr.timeRangeStartMillis) / 1000);
+    if (title && !isNaN(seconds) && bySec[seconds] === undefined) {
+      bySec[seconds] = {
+        time: formatChapterSeconds(seconds),
+        seconds,
+        title: String(title).trim(),
+      };
+    }
+  }
+  const keys = Object.keys(node);
+  for (let i = 0; i < keys.length; i++) {
+    collectChaptersFromJsonNode(node[keys[i]], bySec);
+  }
+}
+
 function extractYouTubeChapters(videoId) {
   const cleanId = String(videoId || '').trim();
   if (!/^[A-Za-z0-9_-]{11}$/.test(cleanId)) return [];
 
-  const res = UrlFetchApp.fetch('https://www.youtube.com/watch?v=' + encodeURIComponent(cleanId) + '&hl=en', {
-    muteHttpExceptions: true,
-    followRedirects: true,
-    headers: {
-      'Accept-Language': 'en-US,en;q=0.9',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  const clientPayload = JSON.stringify({
+    videoId: cleanId,
+    context: {
+      client: {
+        clientName: 'WEB',
+        clientVersion: '2.20240501.00.00',
+        hl: 'en',
+        gl: 'US',
+      },
     },
   });
-  if (res.getResponseCode() !== 200) return [];
-  const html = res.getContentText();
 
-  // Strategy 1: Official YouTube chapterRenderer JSON embedded in watch page
-  const bySec = {};
-  const chRegex = /"chapterRenderer":\{"title":\{"simpleText":"((?:\\.|[^"\\])*)"\},"timeRangeStartMillis":(\d+)/g;
-  let m;
-  while ((m = chRegex.exec(html)) !== null) {
-    try {
-      const title = JSON.parse('"' + m[1] + '"').trim();
-      const seconds = Math.floor(parseInt(m[2], 10) / 1000);
-      if (title && bySec[seconds] === undefined) {
-        bySec[seconds] = {
-          time: formatChapterSeconds(seconds),
-          seconds,
-          title,
-        };
-      }
-    } catch (e) {}
-  }
-  const fromRenderer = Object.keys(bySec)
-    .map((k) => bySec[k])
-    .sort((a, b) => a.seconds - b.seconds);
-  if (fromRenderer.length >= 2) return fromRenderer;
-
-  // Strategy 2: Parse timestamps from shortDescription in ytInitialPlayerResponse
-  const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
-  if (descMatch && descMatch[1]) {
-    try {
-      const desc = JSON.parse('"' + descMatch[1] + '"');
+  // Strategy 1 (Fastest & 100% Consent-Free): YouTube InnerTube player JSON -> shortDescription
+  try {
+    const pRes = UrlFetchApp.fetch('https://www.youtube.com/youtubei/v1/player', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: clientPayload,
+      muteHttpExceptions: true,
+    });
+    if (pRes.getResponseCode() === 200) {
+      const pJson = JSON.parse(pRes.getContentText());
+      const desc = (pJson && pJson.videoDetails && pJson.videoDetails.shortDescription) || '';
       const fromDesc = parseChaptersFromDescription(desc);
       if (fromDesc.length >= 2) return fromDesc;
-    } catch (e) {}
-  }
+    }
+  } catch (e) {}
 
-  return fromRenderer;
+  // Strategy 2 (Consent-Free): YouTube InnerTube next JSON -> chapterRenderer walk
+  try {
+    const nRes = UrlFetchApp.fetch('https://www.youtube.com/youtubei/v1/next', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: clientPayload,
+      muteHttpExceptions: true,
+    });
+    if (nRes.getResponseCode() === 200) {
+      const nJson = JSON.parse(nRes.getContentText());
+      const bySec = {};
+      collectChaptersFromJsonNode(nJson, bySec);
+      const fromNext = Object.keys(bySec)
+        .map((k) => bySec[k])
+        .sort((a, b) => a.seconds - b.seconds);
+      if (fromNext.length >= 2) return fromNext;
+    }
+  } catch (e) {}
+
+  // Strategy 3 (Fallback): Watch page HTML with CONSENT bypass cookie
+  try {
+    const res = UrlFetchApp.fetch('https://www.youtube.com/watch?v=' + encodeURIComponent(cleanId) + '&hl=en', {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: {
+        'Accept-Language': 'en-US,en;q=0.9',
+        Cookie: 'CONSENT=YES+cb.20210328-17-p0.en+FX+999',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      },
+    });
+    if (res.getResponseCode() === 200) {
+      const html = res.getContentText();
+      const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
+      if (descMatch && descMatch[1]) {
+        const desc = JSON.parse('"' + descMatch[1] + '"');
+        const fromHtmlDesc = parseChaptersFromDescription(desc);
+        if (fromHtmlDesc.length >= 2) return fromHtmlDesc;
+      }
+    }
+  } catch (e) {}
+
+  return [];
 }
 
 function doGet(e) {

@@ -260,15 +260,23 @@
         credentials: 'omit',
         signal: controller ? controller.signal : undefined,
       });
-      if (!res.ok) return { ok: false, chapters: [], supported: false };
+      if (!res.ok) return { ok: false, chapters: [], supported: false, needsPermission: false };
       const json = await res.json();
+      const errText = String((json && json.error) || '');
+      if (
+        errText.includes('UrlFetchApp') ||
+        errText.includes('external_request') ||
+        errText.includes('إذن')
+      ) {
+        return { ok: false, chapters: [], supported: true, needsPermission: true, error: errText };
+      }
       // If Apps Script is older version (returns sheets instead of chapters), mark unsupported
       if (!json || !json.ok || !Array.isArray(json.chapters)) {
-        return { ok: false, chapters: [], supported: false };
+        return { ok: false, chapters: [], supported: false, needsPermission: false };
       }
-      return { ok: true, chapters: json.chapters, supported: true };
+      return { ok: true, chapters: json.chapters, supported: true, needsPermission: false };
     } catch (e) {
-      return { ok: false, chapters: [], supported: false };
+      return { ok: false, chapters: [], supported: false, needsPermission: false };
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -293,8 +301,39 @@
         byId.set(String(v.id), v);
         localHadExtra = true;
       } else if (getStamp(v) > getStamp(existing)) {
-        byId.set(String(v.id), v);
+        byId.set(String(v.id), {
+          ...existing,
+          ...v,
+          linkedLessons:
+            Array.isArray(v.linkedLessons) && v.linkedLessons.length > 0
+              ? v.linkedLessons
+              : existing.linkedLessons || [],
+          chapters:
+            Array.isArray(v.chapters) && v.chapters.length > 0
+              ? v.chapters
+              : existing.chapters || [],
+        });
         localHadExtra = true;
+      } else {
+        const mergedLinked =
+          Array.isArray(existing.linkedLessons) && existing.linkedLessons.length > 0
+            ? existing.linkedLessons
+            : v.linkedLessons || [];
+        const mergedChapters =
+          Array.isArray(existing.chapters) && existing.chapters.length > 0
+            ? existing.chapters
+            : v.chapters || [];
+        if (
+          mergedLinked.length > (existing.linkedLessons || []).length ||
+          mergedChapters.length > (existing.chapters || []).length
+        ) {
+          byId.set(String(v.id), {
+            ...existing,
+            linkedLessons: mergedLinked,
+            chapters: mergedChapters,
+          });
+          localHadExtra = true;
+        }
       }
     }
 

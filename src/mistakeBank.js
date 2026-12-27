@@ -9,6 +9,7 @@
     missing: 'أكمل الجملة',
     listening: 'استماع وفهم',
     writing: 'كتابة وإملاء',
+    conjugation: 'تصريف الأفعال',
     manual: 'مضافة يدوياً',
   };
 

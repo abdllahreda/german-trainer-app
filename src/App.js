@@ -1437,6 +1437,51 @@
         }
       }
 
+      // 8. Verb Conjugation (Konjugation — Präsens across all 6 German pronouns)
+      if (wantsType('conjugation') && window.VerbConjugator) {
+        const seenInfinitives = new Set();
+        const pronounOrder = window.VerbConjugator.PRONOUNS;
+        // Weight slightly toward forms that vary most (du, er, ihr, ich) while covering wir & sie/Sie too
+        const weightedIds = ['du', 'er', 'du', 'er', 'ihr', 'ich', 'ich', 'wir', 'sie'];
+
+        for (const it of pool) {
+          const conj = window.VerbConjugator.conjugateItem(it);
+          if (!conj) continue;
+          if (seenInfinitives.has(conj.infinitive)) continue;
+          seenInfinitives.add(conj.infinitive);
+
+          // When user explicitly drills ONLY conjugation, generate 2 different pronouns per verb for richer practice
+          const onlyConjSelected = quizQuestionType.length === 1 && quizQuestionType[0] === 'conjugation';
+          const countForVerb = onlyConjSelected ? 2 : 1;
+          const usedPronouns = new Set();
+
+          for (let k = 0; k < countForVerb; k++) {
+            let pickedId = weightedIds[Math.floor(Math.random() * weightedIds.length)];
+            if (usedPronouns.has(pickedId)) {
+              const rem = pronounOrder.map((p) => p.id).filter((id) => !usedPronouns.has(id));
+              pickedId = rem[Math.floor(Math.random() * rem.length)];
+            }
+            usedPronouns.add(pickedId);
+            const pronoun = pronounOrder.find((p) => p.id === pickedId) || pronounOrder[1];
+            const correctForm = conj.forms[pronoun.id];
+            const distractors = window.VerbConjugator.buildConjugationDistractors(conj, pronoun.id);
+            if (distractors.length < 3) continue;
+
+            candidates.push({
+              id: `cj-${it.index_}-${pronoun.id}-${quizSeed}`,
+              type: 'conjugation',
+              item: it,
+              conjugation: conj,
+              pronoun,
+              prompt: 'اختر التصريف الصحيح للفعل في المضارع مع الضمير المطلوب:',
+              target: `${pronoun.de} _____`,
+              options: shuffleArray([correctForm, ...distractors]),
+              correctAnswer: correctForm,
+            });
+          }
+        }
+      }
+
       const shuffled = shuffleArray(candidates);
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
     }, [
@@ -2101,6 +2146,9 @@
           const len = it.german.trim().split(/\s+/).length;
           return len >= 1 && len <= 5;
         }
+        if (qType === 'conjugation') {
+          return Boolean(window.VerbConjugator && window.VerbConjugator.isConjugatableVerb(it));
+        }
         return true;
       };
       const supportsAnyType = (it, typesArr) => {
@@ -2136,6 +2184,7 @@
         { id: 'missing', label: 'أكمل الجملة' },
         { id: 'listening', label: 'استماع وفهم' },
         { id: 'writing', label: 'كتابة وإملاء (Schreiben)' },
+        { id: 'conjugation', label: 'تصريف الأفعال (Konjugation)' },
       ];
       const nextTypes = typeDefs
         .map((t) => {
@@ -2335,6 +2384,77 @@
       }
       return map;
     }, [items]);
+
+    // Compact 6-Pronoun Conjugation Mini-Table (used in Quiz Feedback & Library verb ⓘ popovers)
+    const renderConjugationMiniTable = (conj, highlightPronounId = null, compact = false) => {
+      if (!conj || !window.VerbConjugator) return null;
+      const shortAr = {
+        ich: 'أنا',
+        du: 'أنت',
+        er: 'هو / هي',
+        wir: 'نحن',
+        ihr: 'أنتم',
+        sie: 'هم / حضرتك',
+      };
+      return html`
+        <div className=${`space-y-1.5 ${compact ? 'pt-1.5 border-t border-black/[0.08]' : ''}`}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-bold" style=${{ color: THEME.primary }}>
+              تصريف الفعل (Präsens) — ${conj.kind}
+            </span>
+            <span className="text-[10px] text-slate-500">اضغط على أي تصريف للاستماع 🔊</span>
+          </div>
+          <div
+            dir="ltr"
+            className=${`grid ${compact ? 'grid-cols-2 gap-1' : 'grid-cols-2 sm:grid-cols-3 gap-1.5'}`}
+          >
+            ${window.VerbConjugator.PRONOUNS.map((p) => {
+              const isHighlighted = highlightPronounId === p.id;
+              const form = conj.forms[p.id];
+              const speakStr = `${p.speak} ${conj.speakForms[p.id]}`;
+              return html`
+                <button
+                  key=${p.id}
+                  type="button"
+                  onClick=${(e) => {
+                    e.stopPropagation();
+                    speakGerman(speakStr);
+                  }}
+                  style=${
+                    isHighlighted
+                      ? {
+                          backgroundColor: THEME.primary,
+                          color: '#FFFFFF',
+                          borderColor: THEME.primary,
+                        }
+                      : {
+                          backgroundColor: compact ? THEME.lane : THEME.card,
+                          color: THEME.fg,
+                          borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.09)',
+                        }
+                  }
+                  className=${`flex items-center justify-between gap-1.5 ${
+                    compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
+                  } rounded-xl border text-left transition-colors`}
+                  title=${`استمع: ${speakStr}`}
+                >
+                  <span className="truncate font-bold">
+                    <span className=${isHighlighted ? 'opacity-85 mr-1' : 'opacity-60 mr-1'}>${p.de}</span>
+                    <span>${form}</span>
+                  </span>
+                  <span
+                    dir="rtl"
+                    className=${`text-[10px] shrink-0 ${isHighlighted ? 'opacity-90' : 'text-slate-500'}`}
+                  >
+                    ${shortAr[p.id]}
+                  </span>
+                </button>
+              `;
+            })}
+          </div>
+        </div>
+      `;
+    };
 
     // Compact floating Info (ⓘ) trigger rendered AFTER answering (options, sentence words, proposed meaning)
     const renderOptionInfoTrigger = (optKey, optItem, positionClass, inline = false) => {
@@ -2963,7 +3083,7 @@
                     <div>
                       <h3 className="text-lg font-bold text-slate-900">التدريب والاختبارات</h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        7 أنواع أسئلة تفاعلية (معنى، أدوات، جمل، استماع، كتابة وإملاء) مع بنك الأخطاء الذكي.
+                        8 أنواع أسئلة تفاعلية (معنى، أدوات، تصريف أفعال، جمل، استماع، كتابة وإملاء) مع بنك الأخطاء الذكي.
                       </p>
                     </div>
                   </div>
@@ -3554,6 +3674,60 @@
                                   `}
                                 </div>
                               `
+                            : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
                             : html`
                                 <div className="flex items-center justify-center gap-2.5 flex-wrap">
                                   <div
@@ -3620,13 +3794,16 @@
                           currentQuestion.type === 'article' ||
                           currentQuestion.type === 'truefalse' ||
                           currentQuestion.type === 'missing' ||
-                          currentQuestion.type === 'listening') &&
+                          currentQuestion.type === 'listening' ||
+                          currentQuestion.type === 'conjugation') &&
                         html`
                           <div
                             className=${`grid gap-2 sm:gap-2.5 ${
                               currentQuestion.type === 'article'
                                 ? 'grid-cols-3'
-                                : currentQuestion.type === 'truefalse' || currentQuestion.type === 'missing'
+                                : currentQuestion.type === 'truefalse' ||
+                                  currentQuestion.type === 'missing' ||
+                                  currentQuestion.type === 'conjugation'
                                 ? 'grid-cols-2'
                                 : 'grid-cols-1 sm:grid-cols-2'
                             }`}
@@ -3672,7 +3849,9 @@
                               const optKey = `main-${currentQuestion.id}-${opt}`;
                               const isOptInfoOpen = optionInfoPopover && optionInfoPopover.key === optKey;
                               const isLtrOpt =
-                                currentQuestion.type === 'article' || currentQuestion.type === 'missing';
+                                currentQuestion.type === 'article' ||
+                                currentQuestion.type === 'missing' ||
+                                currentQuestion.type === 'conjugation';
 
                               return html`
                                 <div key=${opt} className=${`relative ${isOptInfoOpen ? 'z-30' : ''}`}>
@@ -3941,7 +4120,61 @@
                               <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
                                 ${isQuestionCorrect
                                   ? html`<${CheckCircle2} className="w-5 h-5 shrink-0" />`
-                                  : html`<${XCircle} className="w-5 h-5 shrink-0" />`}
+                                  : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
+                            : html`<${XCircle} className="w-5 h-5 shrink-0" />`}
                                 <span>
                                   ${isQuestionCorrect
                                     ? currentQuestion.type === 'truefalse'
@@ -4105,7 +4338,61 @@
                                                     </span>
                                                   `}
                                                 `
-                                              : html`
+                                              : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
+                            : html`
                                                   <strong className="text-teal-800 font-bold">
                                                     ${ex.item.arabic}
                                                   </strong>
@@ -4129,6 +4416,35 @@
                                   </div>
                                 `;
                               })()}
+
+                              <!-- Verb Conjugation Full 6-Pronoun Table & Rule (for conjugation questions) -->
+                              ${currentQuestion.type === 'conjugation' &&
+                              currentQuestion.conjugation &&
+                              html`
+                                <div className="space-y-2.5">
+                                  <div
+                                    style=${{
+                                      backgroundColor: isDark ? 'rgba(56, 189, 248, 0.12)' : '#EFF6FF',
+                                      borderColor: isDark ? 'rgba(125, 211, 252, 0.28)' : '#BFDBFE',
+                                    }}
+                                    className="flex items-start gap-2 px-3 py-2 rounded-xl border text-xs sm:text-sm"
+                                  >
+                                    <${Info}
+                                      className="w-4 h-4 shrink-0 mt-0.5"
+                                      style=${{ color: isDark ? '#7DD3FC' : '#1D4ED8' }}
+                                    />
+                                    <span className="text-slate-700 leading-relaxed">
+                                      <strong>القاعدة: </strong>
+                                      ${currentQuestion.conjugation.ruleAr}
+                                    </span>
+                                  </div>
+                                  ${renderConjugationMiniTable(
+                                    currentQuestion.conjugation,
+                                    currentQuestion.pronoun && currentQuestion.pronoun.id,
+                                    false
+                                  )}
+                                </div>
+                              `}
 
                               <div className="flex items-center justify-between gap-2.5 flex-wrap bg-teal-50/90 border border-teal-200/80 px-3.5 py-2.5 rounded-xl">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -4682,7 +4998,61 @@
                                         إعادة للمراجعة
                                       </button>
                                     `
-                                  : html`
+                                  : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
+                            : html`
                                       <button
                                         type="button"
                                         onClick=${() => {
@@ -5028,7 +5398,8 @@
                       ${filteredItems.map((it) => {
                         const artStyle = getArticleStyle(it.articleKey, isDark);
                         const isRevealed = !flashcardMode || !!revealedCards[it.index_];
-                        const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning);
+                        const verbConj = window.VerbConjugator ? window.VerbConjugator.conjugateItem(it) : null;
+                        const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning || verbConj);
                         const isPopoverOpen =
                           !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                         const mKey = window.MistakeBank.getItemKey(it);
@@ -5155,7 +5526,61 @@
                                                 ${renderPhoneticText(it.ipa)}
                                               </div>
                                             `
-                                          : html`<span className="text-xs text-slate-400">—</span>`}
+                                          : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
+                            : html`<span className="text-xs text-slate-400">—</span>`}
                                       </div>
 
                                       ${hasExtraDetails &&
@@ -5234,6 +5659,7 @@
                                               </div>
                                               ${it.notes &&
                                               html`<p className="text-xs font-medium text-slate-800 leading-relaxed">${it.notes}</p>`}
+                                              ${verbConj && renderConjugationMiniTable(verbConj, null, true)}
                                               ${(it.sheetPron || it.sheetMeaning) &&
                                               html`
                                                 <div
@@ -5346,6 +5772,7 @@
                                                 </div>
                                                 ${it.notes &&
                                                 html`<p className="text-xs font-medium text-slate-800 leading-relaxed">${it.notes}</p>`}
+                                                ${verbConj && renderConjugationMiniTable(verbConj, null, true)}
                                                 ${(it.sheetPron || it.sheetMeaning) &&
                                                 html`
                                                   <div
@@ -5410,7 +5837,61 @@
                                       </div>
                                     </div>
                                   `
-                                : html`
+                                : currentQuestion.type === 'conjugation'
+                            ? html`
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                                    <div
+                                      dir="ltr"
+                                      className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 flex-wrap justify-center"
+                                    >
+                                      <span style=${{ color: THEME.primary }}>${currentQuestion.pronoun.de}</span>
+                                      <span
+                                        style=${
+                                          selectedAnswer !== null
+                                            ? { color: isQuestionCorrect ? '#16A34A' : THEME.accent }
+                                            : undefined
+                                        }
+                                      >
+                                        ${selectedAnswer !== null ? currentQuestion.correctAnswer : '_____'}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => {
+                                        const cj = currentQuestion.conjugation;
+                                        const pr = currentQuestion.pronoun;
+                                        if (selectedAnswer === null) {
+                                          speakGerman(cj.infinitive);
+                                        } else {
+                                          speakGerman(`${pr.speak} ${cj.speakForms[pr.id]}`);
+                                        }
+                                      }}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
+                                      title=${
+                                        selectedAnswer === null
+                                          ? 'استماع لمصدر الفعل بالألمانية'
+                                          : 'استماع للضمير مع التصريف الصحيح'
+                                      }
+                                    >
+                                      <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-center flex-wrap gap-2 text-xs sm:text-sm">
+                                    <span
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
+                                    >
+                                      ${currentQuestion.pronoun.ar}
+                                    </span>
+                                    <span className="text-slate-600 font-semibold">
+                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                    </span>
+                                  </div>
+                                </div>
+                              `
+                            : html`
                                     <div dir="rtl" className="flex-1 flex items-center justify-start sm:justify-center">
                                       <button
                                         type="button"
@@ -5445,7 +5926,8 @@
                 ${filteredItems.map((it) => {
                   const artStyle = getArticleStyle(it.articleKey, isDark);
                   const isRevealed = !flashcardMode || !!revealedCards[it.index_];
-                  const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning);
+                  const verbConj = window.VerbConjugator ? window.VerbConjugator.conjugateItem(it) : null;
+                  const hasExtraDetails = Boolean(it.notes || it.sheetPron || it.sheetMeaning || verbConj);
                   const isPopoverOpen = !showAllCardDetails && activeNotePopover && activeNotePopover.idx === it.index_;
                   const mKey = window.MistakeBank.getItemKey(it);
                   const isFlagged = activeMistakeKeySet.has(mKey);
@@ -5660,6 +6142,8 @@
                                             ${it.notes}
                                           </p>
                                         `}
+
+                                        ${verbConj && renderConjugationMiniTable(verbConj, null, true)}
 
                                         ${(it.sheetPron || it.sheetMeaning) &&
                                         html`
@@ -6541,7 +7025,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.21'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.22'})</span>
                   </button>
 
                   <button

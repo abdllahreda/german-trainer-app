@@ -811,6 +811,7 @@
     const [videoAddError, setVideoAddError] = useState('');
     const [videoSearch, setVideoSearch] = useState('');
     const [videoLessonFilter, setVideoLessonFilter] = useState('الكل');
+    const [videoPlatformFilter, setVideoPlatformFilter] = useState('الكل');
     const [videoStartAt, setVideoStartAt] = useState(0);
     const [videoPlayNonce, setVideoPlayNonce] = useState(0);
     const [activeChapterSec, setActiveChapterSec] = useState(null);
@@ -835,6 +836,13 @@
     });
     const [videoNoteTime, setVideoNoteTime] = useState('');
     const [videoNoteText, setVideoNoteText] = useState('');
+    const [editingVideoTitleId, setEditingVideoTitleId] = useState(null);
+    const [editingVideoTitleText, setEditingVideoTitleText] = useState('');
+    const [videoResumeMap, setVideoResumeMap] = useState(() =>
+      window.VideoStudio ? window.VideoStudio.loadResumeMap() : {}
+    );
+    const [videoLiveSeconds, setVideoLiveSeconds] = useState(0);
+    const lastSavedResumeRef = useRef({ id: null, sec: 0, at: 0 });
     const videoPlayerRef = useRef(null);
     const videoIframeRef = useRef(null);
     const [formState, setFormState] = useState({
@@ -2038,10 +2046,92 @@
       return safeVideos.find((v) => v.id === activeVideoId) || safeVideos[0];
     }, [safeVideos, activeVideoId]);
 
+    // Live YouTube playback position tracking (auto-remembers exact second you paused/left)
+    useEffect(() => {
+      if (activeTab !== 'videos' || !activeVideo || !window.VideoStudio) {
+        setVideoLiveSeconds(0);
+        return;
+      }
+      const mInfo = window.VideoStudio.getMediaInfo(activeVideo);
+      if (mInfo.platform !== 'youtube') {
+        setVideoLiveSeconds(0);
+        return;
+      }
+
+      const activeId = activeVideo.id;
+      const savedInit = (videoResumeMap[activeId] && videoResumeMap[activeId].seconds) || 0;
+      setVideoLiveSeconds(savedInit);
+
+      const onYtMessage = (event) => {
+        if (!event || !event.origin || !event.origin.includes('youtube')) return;
+        let payload = event.data;
+        if (typeof payload === 'string') {
+          try {
+            payload = JSON.parse(payload);
+          } catch (e) {
+            return;
+          }
+        }
+        if (!payload || typeof payload !== 'object') return;
+        const info = payload.info;
+        if (!info || typeof info !== 'object') return;
+
+        if (typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)) {
+          const sec = Math.floor(info.currentTime);
+          if (sec >= 2) {
+            setVideoLiveSeconds(sec);
+            const now = Date.now();
+            const prev = lastSavedResumeRef.current;
+            const isPaused = info.playerState === 2;
+            if (
+              isPaused ||
+              prev.id !== activeId ||
+              (Math.abs(sec - prev.sec) >= 3 && now - prev.at >= 4000)
+            ) {
+              lastSavedResumeRef.current = { id: activeId, sec, at: now };
+              const nextMap = window.VideoStudio.saveResumePosition(activeId, sec);
+              setVideoResumeMap(nextMap);
+            }
+          }
+        }
+      };
+
+      window.addEventListener('message', onYtMessage);
+      const t1 = setTimeout(() => {
+        if (videoIframeRef.current) window.VideoStudio.sendYouTubeListeningHandshake(videoIframeRef.current);
+      }, 900);
+      const t2 = setTimeout(() => {
+        if (videoIframeRef.current) window.VideoStudio.sendYouTubeListeningHandshake(videoIframeRef.current);
+      }, 2200);
+
+      return () => {
+        window.removeEventListener('message', onYtMessage);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }, [activeTab, activeVideo && activeVideo.id, videoPlayNonce]);
+
+    const availableVideoPlatforms = useMemo(() => {
+      if (!window.VideoStudio) return [];
+      const counts = new Map();
+      for (const v of safeVideos) {
+        const info = window.VideoStudio.getMediaInfo(v);
+        counts.set(info.platform, (counts.get(info.platform) || 0) + 1);
+      }
+      const order = ['youtube', 'instagram', 'facebook', 'tiktok', 'link'];
+      return order
+        .filter((p) => counts.has(p))
+        .map((p) => ({ ...window.VideoStudio.PLATFORM_META[p], count: counts.get(p) }));
+    }, [safeVideos]);
+
     const filteredVideos = useMemo(() => {
       const q = videoSearch.trim().toLowerCase();
       return safeVideos.filter((v) => {
         const linked = window.VideoStudio ? window.VideoStudio.getVideoLinkedLessons(v) : [];
+        const mInfo = window.VideoStudio ? window.VideoStudio.getMediaInfo(v) : { platform: 'youtube' };
+        if (videoPlatformFilter !== 'الكل' && mInfo.platform !== videoPlatformFilter) {
+          return false;
+        }
         if (
           videoLessonFilter !== 'الكل' &&
           (v.lesson || 'عام') !== videoLessonFilter &&
@@ -2050,14 +2140,14 @@
           return false;
         }
         if (q) {
-          const hay = `${v.title || ''} ${v.channel || ''} ${v.lesson || ''} ${linked.join(' ')} ${(v.notes || [])
+          const hay = `${v.title || ''} ${v.channel || ''} ${v.lesson || ''} ${mInfo.meta ? mInfo.meta.label : ''} ${linked.join(' ')} ${(v.notes || [])
             .map((n) => n.text)
             .join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
-    }, [safeVideos, videoSearch, videoLessonFilter]);
+    }, [safeVideos, videoSearch, videoLessonFilter, videoPlatformFilter]);
 
     const findVideoForLesson = (rawLesson) => {
       if (!rawLesson || rawLesson === 'عام' || !window.VideoStudio) return null;
@@ -2117,19 +2207,25 @@
       if (!window.VideoStudio) return;
       const rawUrl = String(videoUrlInput || '').trim();
       if (!rawUrl) {
-        setVideoAddError('الصق رابط فيديو أو قائمة تشغيل (Playlist) من يوتيوب أولاً');
+        setVideoAddError('الصق رابط فيديو يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي أولاً');
         return;
       }
-      const parsed = window.VideoStudio.parseYouTubeUrl(rawUrl);
+      const parsed = window.VideoStudio.parseMediaUrl
+        ? window.VideoStudio.parseMediaUrl(rawUrl)
+        : window.VideoStudio.parseYouTubeUrl(rawUrl);
       if (!parsed) {
-        setVideoAddError('الرابط غير مدعوم — تأكد إنه رابط يوتيوب صحيح (فيديو، Shorts، أو Playlist)');
+        setVideoAddError('الرابط غير صالح — الصق رابطاً كاملاً من يوتيوب أو إنستجرام أو فيسبوك أو أي موقع تعليمي');
         return;
       }
 
       const duplicate = safeVideos.find(
         (v) =>
-          (parsed.videoId && v.videoId === parsed.videoId && (v.playlistId || null) === (parsed.playlistId || null)) ||
-          (!parsed.videoId && parsed.playlistId && v.playlistId === parsed.playlistId)
+          (v.url && parsed.canonicalUrl && v.url.toLowerCase() === parsed.canonicalUrl.toLowerCase()) ||
+          (parsed.platform === 'youtube' &&
+            parsed.videoId &&
+            v.videoId === parsed.videoId &&
+            (v.playlistId || null) === (parsed.playlistId || null)) ||
+          (parsed.platform === 'youtube' && !parsed.videoId && parsed.playlistId && v.playlistId === parsed.playlistId)
       );
       if (duplicate) {
         setActiveVideoId(duplicate.id);
@@ -2138,7 +2234,7 @@
         setVideoUrlInput('');
         setVideoTitleInput('');
         setVideoAddError('');
-        showToast('هذا الفيديو موجود بالفعل في مكتبتك — تم فتحه الآن');
+        showToast('هذا المصدر موجود بالفعل في مكتبتك — تم فتحه الآن');
         return;
       }
 
@@ -2149,7 +2245,7 @@
       try {
         const [metaRes, chRes] = await Promise.all([
           window.VideoStudio.fetchMetadata(parsed).catch(() => null),
-          parsed.videoId
+          parsed.platform === 'youtube' && parsed.videoId
             ? window.VideoStudio.fetchChaptersViaAppsScript(parsed.videoId).catch(() => ({ chapters: [] }))
             : Promise.resolve({ chapters: [] }),
         ]);
@@ -2158,10 +2254,7 @@
       } catch (err) {}
 
       const nowIso = new Date().toISOString();
-      const fallbackTitle =
-        parsed.kind === 'playlist' && !parsed.videoId
-          ? 'قائمة تشغيل يوتيوب (Playlist)'
-          : `فيديو يوتيوب (${parsed.videoId})`;
+      const fallbackTitle = parsed.defaultTitle || 'مصدر تعليمي';
       const newVideo = {
         id: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind: parsed.kind,
@@ -2169,7 +2262,7 @@
         videoId: parsed.videoId,
         playlistId: parsed.playlistId,
         title: String(videoTitleInput || '').trim() || (meta && meta.title) || fallbackTitle,
-        channel: (meta && meta.channel) || '',
+        channel: (meta && meta.channel) || parsed.channel || '',
         thumbnail: (meta && meta.thumbnail) || parsed.thumbnail || '',
         lesson: videoLessonInput && videoLessonInput !== 'عام' ? cleanLesson(videoLessonInput) : 'عام',
         linkedLessons: videoLessonInput && videoLessonInput !== 'عام' ? [videoLessonInput] : [],
@@ -2181,6 +2274,7 @@
 
       setVideos((prev) => [newVideo, ...(Array.isArray(prev) ? prev : [])]);
       setActiveVideoId(newVideo.id);
+      setVideoPlatformFilter('الكل');
       setActiveChapterSec(null);
       setChaptersPasteOpen(false);
       setChaptersStatusMsg('');
@@ -2189,12 +2283,14 @@
       setVideoUrlInput('');
       setVideoTitleInput('');
       setVideoAddBusy(false);
+      const platformLabel =
+        (window.VideoStudio.PLATFORM_META[parsed.platform] &&
+          window.VideoStudio.PLATFORM_META[parsed.platform].label) ||
+        'المصدر';
       showToast(
         autoChapters.length > 0
           ? `تمت إضافة الفيديو وجلب ${autoChapters.length} فصول تلقائياً ✓`
-          : newVideo.kind === 'playlist'
-          ? 'تمت إضافة قائمة التشغيل إلى استوديو الفيديوهات ✓'
-          : 'تمت إضافة الفيديو إلى استوديو الفيديوهات ✓'
+          : `تمت إضافة رابط ${platformLabel} إلى مكتبتك ✓`
       );
     };
 
@@ -2207,7 +2303,29 @@
         }
         return next;
       });
+      if (editingVideoTitleId === id) setEditingVideoTitleId(null);
       showToast('تم حذف الفيديو من مكتبتك');
+    };
+
+    const handleStartEditVideoTitle = (v) => {
+      if (!v) return;
+      setEditingVideoTitleId(v.id);
+      setEditingVideoTitleText(v.title || '');
+    };
+
+    const handleSaveVideoTitle = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      const cleaned = String(editingVideoTitleText || '').trim();
+      if (!editingVideoTitleId || !cleaned) return;
+      const nowIso = new Date().toISOString();
+      setVideos((prev) =>
+        (Array.isArray(prev) ? prev : []).map((v) =>
+          v.id === editingVideoTitleId ? { ...v, title: cleaned, updatedAt: nowIso } : v
+        )
+      );
+      setEditingVideoTitleId(null);
+      setEditingVideoTitleText('');
+      showToast('تم تحديث العنوان وحفظه ✓');
     };
 
     const handleAddVideoNote = (e) => {
@@ -2261,6 +2379,11 @@
       if (seconds === null || seconds === undefined) return;
       const sec = Math.max(0, Math.floor(Number(seconds) || 0));
       setActiveChapterSec(sec);
+      if (activeVideo && sec >= 2 && window.VideoStudio) {
+        setVideoLiveSeconds(sec);
+        lastSavedResumeRef.current = { id: activeVideo.id, sec, at: Date.now() };
+        setVideoResumeMap(window.VideoStudio.saveResumePosition(activeVideo.id, sec));
+      }
       const sought =
         window.VideoStudio && videoIframeRef.current
           ? window.VideoStudio.seekIframePlayer(videoIframeRef.current, sec)
@@ -3290,7 +3413,7 @@
           { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
           {
             id: 'videos',
-            label: 'فيديوهات يوتيوب',
+            label: 'الفيديوهات والمصادر',
             Icon: Video,
             count: safeVideos.length > 0 ? safeVideos.length : undefined,
           },
@@ -7390,9 +7513,13 @@
             </main>
           `}
 
-          <!-- SECTION 5: YOUTUBE VIDEO STUDY STUDIO -->
+          <!-- SECTION 5: MULTI-PLATFORM VIDEO & STUDY RESOURCES STUDIO -->
           ${activeTab === 'videos' &&
           (() => {
+            const activeMediaInfo =
+              activeVideo && window.VideoStudio
+                ? window.VideoStudio.getMediaInfo(activeVideo)
+                : { platform: 'youtube', isVertical: false, embeddable: false, meta: { label: 'فيديو', openLabel: 'فتح الرابط', bg: THEME.lane, fg: THEME.primary, darkBg: THEME.lane, darkFg: THEME.primary } };
             const embedUrl =
               activeVideo && window.VideoStudio
                 ? window.VideoStudio.buildEmbedUrl(activeVideo, {
@@ -7402,12 +7529,20 @@
                 : '';
             const activeChapters =
               activeVideo && Array.isArray(activeVideo.chapters) ? activeVideo.chapters : [];
+            const isYouTubeActive = activeMediaInfo.platform === 'youtube';
+            const isInstagramPost = activeVideo && activeVideo.kind === 'instagram_post';
+            const savedResumeSec =
+              activeVideo && videoResumeMap[activeVideo.id] ? Number(videoResumeMap[activeVideo.id].seconds || 0) : 0;
+            const latestLessonEnd =
+              activeVideo && isYouTubeActive && window.VideoStudio
+                ? window.VideoStudio.getLatestLinkedLessonEnd(activeVideo)
+                : null;
 
             return html`
               <main data-canvas-id="videos-section" className="space-y-4">
                 ${renderSectionSubBar('library')}
 
-                <!-- Top Add YouTube Video / Playlist Bar -->
+                <!-- Top Add Multi-Platform Video / Reel / Study Resource Bar -->
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -7419,10 +7554,10 @@
                       </div>
                       <div>
                         <h2 className="text-sm sm:text-base font-bold leading-tight">
-                          استوديو فيديوهات يوتيوب للمذاكرة
+                          استوديو الفيديوهات والمصادر التعليمية
                         </h2>
                         <p className="text-[11px] text-slate-500">
-                          الصق رابط أي فيديو أو قائمة تشغيل (Playlist) — وتعلم مع الفصول والمترجم الفوري والقاموس في نفس الشاشة
+                          الصق رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي — وتعلم مع المترجم والقاموس في نفس الشاشة
                         </p>
                       </div>
                     </div>
@@ -7438,14 +7573,15 @@
                         setVideoUrlInput(e.target.value);
                         if (videoAddError) setVideoAddError('');
                       }}
-                      placeholder="https://www.youtube.com/watch?v=... أو رابط Playlist"
+                      placeholder="رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي موقع..."
                       className="sm:col-span-5 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                     />
                     <input
                       type="text"
+                      data-canvas-id="video-title-input"
                       value=${videoTitleInput}
                       onChange=${(e) => setVideoTitleInput(e.target.value)}
-                      placeholder="عنوان اختياري (يُجلب تلقائياً)"
+                      placeholder="عنوان اختياري (مفيد للريلز والروابط)"
                       className="sm:col-span-3 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                     />
                     <select
@@ -7490,9 +7626,9 @@
                         >
                           <${Video} className="w-7 h-7" />
                         </div>
-                        <h3 className="text-base sm:text-lg font-bold">مكتبة الفيديوهات جاهزة لدروسك!</h3>
+                        <h3 className="text-base sm:text-lg font-bold">مكتبة الفيديوهات والمصادر جاهزة لدروسك!</h3>
                         <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-                          انسخ رابط أي فيديو ألماني بتذاكر منه من يوتيوب — أو الأفضل: اعمل <strong>قائمة تشغيل (Playlist)</strong> على حسابك في يوتيوب (حتى لو خليتها <strong>غير مدرجة / Unlisted</strong>) والصق رابطها هنا مرة واحدة، وكل فيديو تضيفه لها على يوتيوب هيظهرلك هنا تلقائياً بأمان كامل وبدون أي تسجيل دخول!
+                          انسخ رابط أي <strong>فيديو أو Playlist من يوتيوب</strong>، أو <strong>ريل إنستجرام تعليمي</strong>، أو <strong>فيديو فيسبوك / تيك توك</strong>، أو أي مقال تعليمي — وتابعهم كلهم من مكان واحد مع المترجم والقاموس والملاحظات!
                         </p>
                       </div>
                     `
@@ -7507,28 +7643,111 @@
                               data-canvas-id="video-player-card"
                               className="app-card bg-white rounded-2xl border overflow-hidden"
                             >
-                              <!-- 16:9 Official YouTube Embedded Player -->
-                              <div className="relative w-full bg-black" style=${{ aspectRatio: '16 / 9' }}>
-                                ${embedUrl &&
-                                html`
-                                  <iframe
-                                    ref=${videoIframeRef}
-                                    key=${`${activeVideo.id}-${videoPlayNonce}`}
-                                    src=${embedUrl}
-                                    title=${activeVideo.title || 'YouTube Video Player'}
-                                    className="w-full h-full border-0"
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                    referrerPolicy="strict-origin-when-cross-origin"
-                                    allowFullScreen
-                                  />
-                                `}
-                              </div>
+                              <!-- Adaptive Player Stage: Vertical 9:16 for Reels/Shorts/TikTok, 16:9 for YouTube/FB Videos, Card for Links -->
+                              ${embedUrl
+                                ? activeMediaInfo.isVertical || isInstagramPost
+                                  ? html`
+                                      <div
+                                        data-canvas-id="video-vertical-stage"
+                                        className="w-full flex flex-col items-center justify-center py-3 px-2"
+                                        style=${{ backgroundColor: isDark ? '#090F0E' : '#111827' }}
+                                      >
+                                        <div
+                                          className=${`w-full rounded-xl overflow-hidden shadow-xl bg-white ${
+                                            isInstagramPost ? 'max-w-[440px]' : 'max-w-[360px]'
+                                          }`}
+                                          style=${{
+                                            height:
+                                              activeMediaInfo.platform === 'instagram'
+                                                ? '560px'
+                                                : activeMediaInfo.platform === 'tiktok'
+                                                ? '580px'
+                                                : '540px',
+                                          }}
+                                        >
+                                          <iframe
+                                            ref=${videoIframeRef}
+                                            key=${`${activeVideo.id}-${videoPlayNonce}`}
+                                            src=${embedUrl}
+                                            title=${activeVideo.title || 'Embedded Media Player'}
+                                            className="w-full h-full border-0"
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                            referrerPolicy="strict-origin-when-cross-origin"
+                                            allowFullScreen
+                                          />
+                                        </div>
+                                      </div>
+                                    `
+                                  : html`
+                                      <div className="relative w-full bg-black" style=${{ aspectRatio: '16 / 9' }}>
+                                        <iframe
+                                          ref=${videoIframeRef}
+                                          key=${`${activeVideo.id}-${videoPlayNonce}`}
+                                          src=${embedUrl}
+                                          title=${activeVideo.title || 'Video Player'}
+                                          onLoad=${() => {
+                                            if (isYouTubeActive && window.VideoStudio && videoIframeRef.current) {
+                                              window.VideoStudio.sendYouTubeListeningHandshake(videoIframeRef.current);
+                                            }
+                                          }}
+                                          className="w-full h-full border-0"
+                                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                          referrerPolicy="strict-origin-when-cross-origin"
+                                          allowFullScreen
+                                        />
+                                      </div>
+                                    `
+                                : html`
+                                    <div
+                                      data-canvas-id="video-resource-fallback-card"
+                                      style=${{ backgroundColor: THEME.lane }}
+                                      className="p-6 sm:p-8 text-center space-y-3"
+                                    >
+                                      <div
+                                        style=${{
+                                          backgroundColor: isDark ? activeMediaInfo.meta.darkBg : activeMediaInfo.meta.bg,
+                                          color: isDark ? activeMediaInfo.meta.darkFg : activeMediaInfo.meta.fg,
+                                        }}
+                                        className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                                      >
+                                        <${ExternalLink} className="w-6 h-6" />
+                                      </div>
+                                      <div className="space-y-1 max-w-md mx-auto">
+                                        <div className="text-sm sm:text-base font-bold break-words">
+                                          ${activeVideo.title}
+                                        </div>
+                                        <div dir="ltr" className="text-xs text-slate-500 truncate">
+                                          ${activeVideo.url}
+                                        </div>
+                                      </div>
+                                      <a
+                                        href=${activeVideo.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95"
+                                      >
+                                        <${ExternalLink} className="w-4 h-4" />
+                                        <span>${activeMediaInfo.meta.openLabel} في نافذة جديدة</span>
+                                      </a>
+                                    </div>
+                                  `}
 
-                              <!-- Video Title + Instant Side-by-Side Study Toolbar -->
+                              <!-- Video Title + Platform Badge + Instant Side-by-Side Study Toolbar -->
                               <div className="p-3.5 sm:p-4 space-y-3">
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                                      <span
+                                        data-canvas-id="active-video-platform-badge"
+                                        style=${{
+                                          backgroundColor: isDark ? activeMediaInfo.meta.darkBg : activeMediaInfo.meta.bg,
+                                          color: isDark ? activeMediaInfo.meta.darkFg : activeMediaInfo.meta.fg,
+                                        }}
+                                        className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                      >
+                                        ${activeMediaInfo.meta.label}
+                                      </span>
                                       ${(() => {
                                         const linkedArr = window.VideoStudio
                                           ? window.VideoStudio.getVideoLinkedLessons(activeVideo)
@@ -7560,11 +7779,114 @@
                                       ${activeVideo.channel &&
                                       html`<span className="text-xs text-slate-500 font-medium">${activeVideo.channel}</span>`}
                                     </div>
-                                    <h3 className="text-sm sm:text-base font-bold leading-snug break-words">
-                                      ${activeVideo.title}
-                                    </h3>
+                                    ${editingVideoTitleId === activeVideo.id
+                                      ? html`
+                                          <form
+                                            onSubmit=${handleSaveVideoTitle}
+                                            className="flex items-center gap-1.5 mt-1"
+                                          >
+                                            <input
+                                              type="text"
+                                              autoFocus
+                                              data-canvas-id="video-edit-title-input"
+                                              value=${editingVideoTitleText}
+                                              onChange=${(e) => setEditingVideoTitleText(e.target.value)}
+                                              onKeyDown=${(e) => {
+                                                if (e.key === 'Escape') setEditingVideoTitleId(null);
+                                              }}
+                                              placeholder="اكتب عنواناً واضحاً للفيديو أو الريل..."
+                                              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-teal-600 text-sm font-bold focus:outline-none"
+                                            />
+                                            <button
+                                              type="submit"
+                                              data-canvas-id="video-edit-title-save-btn"
+                                              disabled=${!editingVideoTitleText.trim()}
+                                              style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                              className="px-3 py-1.5 rounded-xl text-xs font-bold hover:opacity-95 disabled:opacity-50 shrink-0"
+                                            >
+                                              حفظ
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick=${() => setEditingVideoTitleId(null)}
+                                              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 shrink-0"
+                                            >
+                                              إلغاء
+                                            </button>
+                                          </form>
+                                        `
+                                      : html`
+                                          <div className="flex items-start gap-2">
+                                            <h3 className="text-sm sm:text-base font-bold leading-snug break-words flex-1">
+                                              ${activeVideo.title}
+                                            </h3>
+                                            <button
+                                              type="button"
+                                              data-canvas-id="video-edit-title-btn"
+                                              onClick=${() => handleStartEditVideoTitle(activeVideo)}
+                                              style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                              className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
+                                              title="تعديل العنوان"
+                                            >
+                                              <${Pencil} className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        `}
                                   </div>
                                 </div>
+
+                                <!-- Quick Resume & Next-Lesson Strip (YouTube: Last Stopped Position + End of Latest Linked Lesson) -->
+                                ${isYouTubeActive &&
+                                (savedResumeSec >= 5 || latestLessonEnd) &&
+                                html`
+                                  <div
+                                    data-canvas-id="video-resume-strip"
+                                    style=${{ backgroundColor: THEME.lane }}
+                                    className="px-3 py-2 rounded-xl flex flex-wrap items-center gap-2"
+                                  >
+                                    ${latestLessonEnd &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        data-canvas-id="video-next-lesson-btn"
+                                        onClick=${() => handleJumpToTimestamp(latestLessonEnd.endSeconds)}
+                                        style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-95"
+                                        title=${`الانتقال مباشرة لنهاية ${latestLessonEnd.cleanName} (${latestLessonEnd.endLabel}) لبدء الدرس الجديد`}
+                                      >
+                                        <${Play} className="w-3.5 h-3.5" />
+                                        <span>ابدأ الدرس القادم</span>
+                                        <span
+                                          dir="ltr"
+                                          className="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[11px] leading-none"
+                                        >
+                                          ${latestLessonEnd.endLabel}
+                                        </span>
+                                      </button>
+                                    `}
+                                    ${savedResumeSec >= 5 &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        data-canvas-id="video-resume-last-btn"
+                                        onClick=${() => handleJumpToTimestamp(savedResumeSec)}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-black/[0.1] hover:opacity-90"
+                                        title="استكمال المشاهدة من آخر لحظة توقفت عندها"
+                                      >
+                                        <${Clock} className="w-3.5 h-3.5" style=${{ color: THEME.primary }} />
+                                        <span>استكمل من آخر توقف</span>
+                                        <span
+                                          dir="ltr"
+                                          style=${{ color: THEME.primary }}
+                                          className="font-mono text-[11px] font-bold"
+                                        >
+                                          ${window.VideoStudio.formatSecondsToTimestamp(savedResumeSec)}
+                                        </span>
+                                      </button>
+                                    `}
+                                  </div>
+                                `}
 
                                 <!-- Study Actions Right Under Video (Without Leaving or Resetting Video!) -->
                                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.08]">
@@ -7596,10 +7918,10 @@
                                     rel="noopener noreferrer"
                                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold hover:opacity-90 mr-auto"
-                                    title="فتح الفيديو في يوتيوب"
+                                    title=${activeMediaInfo.meta.openLabel}
                                   >
                                     <${ExternalLink} className="w-3.5 h-3.5" />
-                                    <span>فتح في يوتيوب</span>
+                                    <span>${activeMediaInfo.meta.openLabel}</span>
                                   </a>
                                 </div>
                               </div>
@@ -7779,8 +8101,9 @@
                               `;
                             })()}
 
-                            <!-- Interactive Video Chapters (YouTube Sections — Auto-Fetched & Collapsible) -->
-                            ${(() => {
+                            <!-- Interactive Video Chapters (YouTube Sections — Only for YouTube Videos) -->
+                            ${isYouTubeActive &&
+                            (() => {
                               const chQ = chapterSearch.trim().toLowerCase();
                               const visibleChapters = chQ
                                 ? activeChapters.filter(
@@ -7990,22 +8313,44 @@
                               </div>
 
                               <form onSubmit=${handleAddVideoNote} className="flex flex-col sm:flex-row gap-2">
-                                <input
-                                  type="text"
-                                  dir="ltr"
-                                  data-canvas-id="video-note-time-input"
-                                  value=${videoNoteTime}
-                                  onChange=${(e) => setVideoNoteTime(e.target.value)}
-                                  placeholder="04:20"
-                                  className="sm:w-24 px-3 py-2 rounded-xl border border-black/[0.14] text-sm font-mono text-center focus:outline-none focus:border-teal-600"
-                                  title="توقيت اختياري مثل 04:20"
-                                />
+                                ${isYouTubeActive &&
+                                html`
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <input
+                                      type="text"
+                                      dir="ltr"
+                                      data-canvas-id="video-note-time-input"
+                                      value=${videoNoteTime}
+                                      onChange=${(e) => setVideoNoteTime(e.target.value)}
+                                      placeholder="04:20"
+                                      className="w-24 px-3 py-2 rounded-xl border border-black/[0.14] text-sm font-mono text-center focus:outline-none focus:border-teal-600"
+                                      title="توقيت اختياري مثل 04:20"
+                                    />
+                                    ${videoLiveSeconds >= 2 &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        data-canvas-id="video-note-stamp-now-btn"
+                                        onClick=${() =>
+                                          setVideoNoteTime(
+                                            window.VideoStudio.formatSecondsToTimestamp(videoLiveSeconds)
+                                          )
+                                        }
+                                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                        className="px-2.5 py-2 rounded-xl text-[11px] font-mono font-bold hover:opacity-90 whitespace-nowrap"
+                                        title="التقاط التوقيت الحالي للفيديو تلقائياً"
+                                      >
+                                        ⏱ ${window.VideoStudio.formatSecondsToTimestamp(videoLiveSeconds)}
+                                      </button>
+                                    `}
+                                  </div>
+                                `}
                                 <input
                                   type="text"
                                   data-canvas-id="video-note-text-input"
                                   value=${videoNoteText}
                                   onChange=${(e) => setVideoNoteText(e.target.value)}
-                                  placeholder="اكتب قاعدة أو جملة مهمة سمعتها في الفيديو..."
+                                  placeholder="اكتب قاعدة أو جملة مهمة سمعتها..."
                                   className="flex-1 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                                 />
                                 <button
@@ -8063,18 +8408,60 @@
 
                         <!-- Saved Video Library Sidebar (4 cols on desktop) -->
                         <div className="lg:col-span-4 app-card bg-white rounded-2xl border p-3.5 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-bold">قائمة فيديوهاتك (${filteredVideos.length})</h3>
-                            <select
-                              value=${videoLessonFilter}
-                              onChange=${(e) => setVideoLessonFilter(e.target.value)}
-                              className="px-2 py-1 rounded-lg border border-black/[0.12] text-xs font-medium bg-white max-w-[140px]"
-                            >
-                              <option value="الكل">كل الدروس</option>
-                              <option value="عام">عام</option>
-                              ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
-                            </select>
-                          </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <h3 className="text-sm font-bold">مكتبة الفيديوهات والمصادر (${filteredVideos.length})</h3>
+                                  <select
+                                    value=${videoLessonFilter}
+                                    onChange=${(e) => setVideoLessonFilter(e.target.value)}
+                                    className="px-2 py-1 rounded-lg border border-black/[0.12] text-xs font-medium bg-white max-w-[140px]"
+                                  >
+                                    <option value="الكل">كل الدروس</option>
+                                    <option value="عام">عام</option>
+                                    ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
+                                  </select>
+                                </div>
+
+                                ${availableVideoPlatforms.length > 1 &&
+                                html`
+                                  <div
+                                    data-canvas-id="video-platform-filters"
+                                    className="flex items-center gap-1.5 flex-wrap"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick=${() => setVideoPlatformFilter('الكل')}
+                                      style=${
+                                        videoPlatformFilter === 'الكل'
+                                          ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                                      }
+                                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap"
+                                    >
+                                      الكل (${safeVideos.length})
+                                    </button>
+                                    ${availableVideoPlatforms.map(
+                                      (p) => html`
+                                        <button
+                                          key=${p.id}
+                                          type="button"
+                                          data-canvas-id=${`video-platform-filter-${p.id}`}
+                                          onClick=${() => setVideoPlatformFilter(p.id)}
+                                          style=${
+                                            videoPlatformFilter === p.id
+                                              ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                              : {
+                                                  backgroundColor: isDark ? p.darkBg : p.bg,
+                                                  color: isDark ? p.darkFg : p.fg,
+                                                }
+                                          }
+                                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap"
+                                        >
+                                          ${p.label} (${p.count})
+                                        </button>
+                                      `
+                                    )}
+                                  </div>
+                                `}
 
                           <div className="relative">
                             <${Search} className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
@@ -8090,6 +8477,9 @@
                           <div className="space-y-2 max-h-[540px] overflow-y-auto pl-0.5">
                             ${filteredVideos.map((v) => {
                               const isCurrent = activeVideo && activeVideo.id === v.id;
+                              const vInfo = window.VideoStudio
+                                ? window.VideoStudio.getMediaInfo(v)
+                                : { platform: 'youtube', meta: { label: 'يوتيوب', bg: '#FEE2E2', fg: '#B91C1C', darkBg: '#451618', darkFg: '#FCA5A5' } };
                               return html`
                                 <div
                                   key=${v.id}
@@ -8116,12 +8506,23 @@
                                     className="flex items-start gap-2.5 flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
                                   >
                                     <div
-                                      className="w-24 rounded-lg overflow-hidden bg-slate-900 shrink-0 relative flex items-center justify-center"
-                                      style=${{ aspectRatio: '16 / 9' }}
+                                      className="w-24 rounded-lg overflow-hidden shrink-0 relative flex flex-col items-center justify-center gap-0.5"
+                                      style=${{
+                                        aspectRatio: '16 / 9',
+                                        backgroundColor: v.thumbnail
+                                          ? '#0F172A'
+                                          : isDark
+                                          ? vInfo.meta.darkBg
+                                          : vInfo.meta.bg,
+                                        color: isDark ? vInfo.meta.darkFg : vInfo.meta.fg,
+                                      }}
                                     >
                                       ${v.thumbnail
                                         ? html`<img src=${v.thumbnail} alt="" className="w-full h-full object-cover" loading="lazy" />`
-                                        : html`<${Video} className="w-5 h-5 text-white/80" />`}
+                                        : html`
+                                            <${vInfo.platform === 'link' ? ExternalLink : Video} className="w-4 h-4" />
+                                            <span className="text-[9px] font-bold">${vInfo.meta.label}</span>
+                                          `}
                                       ${v.playlistId &&
                                       html`
                                         <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-black/75 text-white text-[9px] font-bold">
@@ -8134,6 +8535,15 @@
                                         ${v.title}
                                       </div>
                                       <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500">
+                                        <span
+                                          style=${{
+                                            backgroundColor: isDark ? vInfo.meta.darkBg : vInfo.meta.bg,
+                                            color: isDark ? vInfo.meta.darkFg : vInfo.meta.fg,
+                                          }}
+                                          className="px-1.5 py-0.2 rounded font-bold"
+                                        >
+                                          ${vInfo.meta.label}
+                                        </span>
                                         <span>
                                           ${(() => {
                                             const lk = window.VideoStudio
@@ -8146,6 +8556,17 @@
                                         </span>
                                         ${Array.isArray(v.notes) && v.notes.length > 0 &&
                                         html`<span>• ${v.notes.length} ملاحظة</span>`}
+                                        ${videoResumeMap[v.id] &&
+                                        videoResumeMap[v.id].seconds >= 5 &&
+                                        html`
+                                          <span
+                                            dir="ltr"
+                                            style=${{ color: THEME.primary }}
+                                            className="font-mono font-bold"
+                                          >
+                                            • ⏱ ${window.VideoStudio.formatSecondsToTimestamp(videoResumeMap[v.id].seconds)}
+                                          </span>
+                                        `}
                                       </div>
                                     </div>
                                   </button>
@@ -8511,7 +8932,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.27'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.28'})</span>
                   </button>
 
                   <button

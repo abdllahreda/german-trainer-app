@@ -42,19 +42,72 @@
     return /^[A-Za-z0-9_-]{10,}$/.test(String(id || ''));
   }
 
+  const PLATFORM_META = {
+    youtube: {
+      id: 'youtube',
+      label: 'يوتيوب',
+      openLabel: 'فتح في يوتيوب',
+      bg: '#FEE2E2',
+      fg: '#B91C1C',
+      darkBg: '#451618',
+      darkFg: '#FCA5A5',
+    },
+    instagram: {
+      id: 'instagram',
+      label: 'إنستجرام',
+      openLabel: 'فتح في إنستجرام',
+      bg: '#FCE7F3',
+      fg: '#BE185D',
+      darkBg: '#461530',
+      darkFg: '#F9A8D4',
+    },
+    facebook: {
+      id: 'facebook',
+      label: 'فيسبوك',
+      openLabel: 'فتح في فيسبوك',
+      bg: '#DBEAFE',
+      fg: '#1D4ED8',
+      darkBg: '#17294B',
+      darkFg: '#93C5FD',
+    },
+    tiktok: {
+      id: 'tiktok',
+      label: 'تيك توك',
+      openLabel: 'فتح في تيك توك',
+      bg: '#E5E7EB',
+      fg: '#111827',
+      darkBg: '#262B32',
+      darkFg: '#E5E7EB',
+    },
+    link: {
+      id: 'link',
+      label: 'رابط تعليمي',
+      openLabel: 'فتح الرابط',
+      bg: '#CCFBF1',
+      fg: '#0F766E',
+      darkBg: '#133A36',
+      darkFg: '#5EEAD4',
+    },
+  };
+
   function parseYouTubeUrl(rawInput) {
     const trimmed = String(rawInput || '').trim();
     if (!trimmed) return null;
 
-    // Allow pasting a raw 11-char video ID or playlist ID directly
+    // Allow pasting a raw 11-char video ID directly
     if (isValidVideoId(trimmed)) {
       return {
+        platform: 'youtube',
         kind: 'video',
         videoId: trimmed,
         playlistId: null,
+        isVertical: false,
+        embeddable: true,
         startSeconds: 0,
         canonicalUrl: `https://www.youtube.com/watch?v=${trimmed}`,
         thumbnail: `https://i.ytimg.com/vi/${trimmed}/hqdefault.jpg`,
+        defaultTitle: `فيديو يوتيوب (${trimmed})`,
+        channel: 'YouTube',
       };
     }
 
@@ -83,6 +136,7 @@
     if (playlistId && !isValidPlaylistId(playlistId)) playlistId = null;
 
     const pathParts = u.pathname.split('/').filter(Boolean);
+    const isShort = pathParts[0] === 'shorts';
 
     if (host === 'youtu.be') {
       if (pathParts[0] && isValidVideoId(pathParts[0])) {
@@ -110,28 +164,240 @@
     const parsedStart = parseTimestampToSeconds(tParam);
     const startSeconds = parsedStart && parsedStart > 0 ? parsedStart : 0;
 
-    const kind = playlistId && (!videoId || pathParts[0] === 'playlist') ? 'playlist' : playlistId ? 'playlist_video' : 'video';
-    const canonicalUrl =
-      kind === 'playlist'
-        ? `https://www.youtube.com/playlist?list=${playlistId}`
-        : playlistId
-        ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}`
-        : `https://www.youtube.com/watch?v=${videoId}`;
+    const isPurePlaylist = Boolean(playlistId && (!videoId || pathParts[0] === 'playlist'));
+    const kind = playlistId ? 'playlist' : isShort ? 'youtube_short' : 'video';
+    const canonicalUrl = isPurePlaylist
+      ? `https://www.youtube.com/playlist?list=${playlistId}`
+      : playlistId
+      ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}`
+      : isShort
+      ? `https://www.youtube.com/shorts/${videoId}`
+      : `https://www.youtube.com/watch?v=${videoId}`;
 
     return {
-      kind: playlistId ? 'playlist' : 'video',
+      platform: 'youtube',
+      kind,
       videoId: videoId || null,
       playlistId: playlistId || null,
+      isVertical: isShort && !playlistId,
+      embeddable: true,
       startSeconds,
       canonicalUrl,
       thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '',
+      defaultTitle:
+        kind === 'playlist' && !videoId
+          ? 'قائمة تشغيل يوتيوب (Playlist)'
+          : isShort
+          ? `YouTube Short (${videoId})`
+          : `فيديو يوتيوب (${videoId})`,
+      channel: 'YouTube',
+    };
+  }
+
+  function parseMediaUrl(rawInput) {
+    const trimmed = String(rawInput || '').trim();
+    if (!trimmed) return null;
+
+    // 1. YouTube (videos, Shorts, playlists, raw IDs)
+    const yt = parseYouTubeUrl(trimmed);
+    if (yt) return yt;
+
+    let urlStr = trimmed;
+    if (!/^https?:\/\//i.test(urlStr)) {
+      if (!/[a-z0-9-]+\.[a-z]{2,}/i.test(urlStr) || /\s/.test(urlStr)) return null;
+      urlStr = 'https://' + urlStr;
+    }
+
+    let u;
+    try {
+      u = new URL(urlStr);
+    } catch (e) {
+      return null;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.hostname || !u.hostname.includes('.')) return null;
+
+    const host = u.hostname.replace(/^(www|m|web|mobile)\./i, '').toLowerCase();
+    const pathParts = u.pathname.split('/').filter(Boolean);
+
+    // 2. Instagram (Reels, Posts, IGTV, Share links)
+    if (host === 'instagram.com' || host === 'instagr.am') {
+      let shortcode = null;
+      let igType = 'reel';
+      for (let i = 0; i < pathParts.length; i++) {
+        const seg = pathParts[i].toLowerCase();
+        if ((seg === 'reel' || seg === 'reels' || seg === 'p' || seg === 'tv') && pathParts[i + 1]) {
+          const cand = pathParts[i + 1];
+          if (/^[A-Za-z0-9_-]{5,}$/.test(cand) && cand.toLowerCase() !== 'reel') {
+            shortcode = cand;
+            igType = seg === 'p' ? 'p' : 'reel';
+            break;
+          }
+        }
+      }
+      const isReel = igType === 'reel' || u.pathname.toLowerCase().includes('/reel');
+      const canonicalUrl = shortcode
+        ? `https://www.instagram.com/${igType}/${shortcode}/`
+        : `${u.origin}${u.pathname}`;
+      const handleMatch =
+        pathParts[0] &&
+        !['reel', 'reels', 'p', 'tv', 'share', 'stories', 'explore'].includes(pathParts[0].toLowerCase())
+          ? `@${pathParts[0]}`
+          : 'Instagram';
+      return {
+        platform: 'instagram',
+        kind: isReel ? 'instagram_reel' : 'instagram_post',
+        videoId: shortcode,
+        playlistId: null,
+        isVertical: isReel,
+        embeddable: Boolean(shortcode),
+        startSeconds: 0,
+        canonicalUrl,
+        thumbnail: '',
+        defaultTitle: isReel
+          ? `Instagram Reel${handleMatch !== 'Instagram' ? ` (${handleMatch})` : ''}`
+          : `منشور إنستجرام${handleMatch !== 'Instagram' ? ` (${handleMatch})` : ''}`,
+        channel: handleMatch,
+      };
+    }
+
+    // 3. Facebook (Reels, Videos, fb.watch)
+    if (host === 'facebook.com' || host === 'fb.watch' || host === 'fb.com') {
+      const lowerPath = u.pathname.toLowerCase();
+      const isReel = lowerPath.includes('/reel/') || lowerPath.includes('/share/r/');
+      const isVideo =
+        isReel ||
+        host === 'fb.watch' ||
+        lowerPath.includes('/videos/') ||
+        lowerPath.includes('/watch') ||
+        lowerPath.includes('/share/v/') ||
+        Boolean(u.searchParams.get('v'));
+      const vidMatch =
+        u.searchParams.get('v') ||
+        (lowerPath.match(/\/(?:reel|videos)\/([0-9A-Za-z_-]+)/) || [])[1] ||
+        null;
+      return {
+        platform: 'facebook',
+        kind: isReel ? 'facebook_reel' : isVideo ? 'facebook_video' : 'facebook_post',
+        videoId: vidMatch,
+        playlistId: null,
+        isVertical: isReel,
+        embeddable: isVideo,
+        startSeconds: 0,
+        canonicalUrl: u.toString(),
+        thumbnail: '',
+        defaultTitle: isReel ? 'Facebook Reel تعليمي' : isVideo ? 'فيديو فيسبوك تعليمي' : 'منشور فيسبوك',
+        channel: 'Facebook',
+      };
+    }
+
+    // 4. TikTok
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+      const vidMatch = (u.pathname.match(/\/video\/(\d+)/) || [])[1] || null;
+      const authorMatch = (u.pathname.match(/\/(@[^/]+)/) || [])[1] || 'TikTok';
+      return {
+        platform: 'tiktok',
+        kind: 'tiktok',
+        videoId: vidMatch,
+        playlistId: null,
+        isVertical: true,
+        embeddable: Boolean(vidMatch),
+        startSeconds: 0,
+        canonicalUrl: u.toString(),
+        thumbnail: '',
+        defaultTitle: `فيديو تيك توك${authorMatch !== 'TikTok' ? ` (${authorMatch})` : ''}`,
+        channel: authorMatch,
+      };
+    }
+
+    // 5. Any other educational web link (articles, DW, Goethe, podcasts, Drive, etc.)
+    const readablePath = decodeURIComponent(u.pathname || '')
+      .replace(/^\/+|\/+$/g, '')
+      .split('/')
+      .pop();
+    const prettySlug =
+      readablePath && readablePath.length >= 3 && readablePath.length <= 60
+        ? readablePath.replace(/[-_]+/g, ' ').replace(/\.[a-z0-9]+$/i, '').trim()
+        : '';
+    return {
+      platform: 'link',
+      kind: 'link',
+      videoId: null,
+      playlistId: null,
+      isVertical: false,
+      embeddable: false,
+      startSeconds: 0,
+      canonicalUrl: u.toString(),
+      thumbnail: '',
+      defaultTitle: prettySlug ? `${prettySlug} — ${host}` : host,
+      channel: host,
+    };
+  }
+
+  function getMediaInfo(item) {
+    if (!item) {
+      return { platform: 'link', isVertical: false, embeddable: false, meta: PLATFORM_META.link };
+    }
+    const kind = String(item.kind || '').toLowerCase();
+    const url = String(item.url || '').toLowerCase();
+
+    let platform = 'youtube';
+    if (kind.startsWith('instagram') || url.includes('instagram.com') || url.includes('instagr.am')) {
+      platform = 'instagram';
+    } else if (kind.startsWith('facebook') || url.includes('facebook.com') || url.includes('fb.watch')) {
+      platform = 'facebook';
+    } else if (kind === 'tiktok' || url.includes('tiktok.com')) {
+      platform = 'tiktok';
+    } else if (kind === 'link') {
+      platform = 'link';
+    } else if (
+      kind === 'video' ||
+      kind === 'playlist' ||
+      kind === 'youtube_short' ||
+      url.includes('youtube.com') ||
+      url.includes('youtu.be')
+    ) {
+      platform = 'youtube';
+    } else {
+      platform = 'link';
+    }
+
+    const isVertical =
+      kind === 'instagram_reel' ||
+      kind === 'facebook_reel' ||
+      kind === 'youtube_short' ||
+      kind === 'tiktok' ||
+      (platform === 'youtube' && url.includes('/shorts/')) ||
+      (platform === 'instagram' && url.includes('/reel')) ||
+      (platform === 'facebook' && url.includes('/reel'));
+
+    let embeddable = false;
+    if (platform === 'youtube') embeddable = Boolean(item.videoId || item.playlistId);
+    else if (platform === 'instagram') embeddable = Boolean(item.videoId);
+    else if (platform === 'facebook') embeddable = kind !== 'facebook_post';
+    else if (platform === 'tiktok') embeddable = Boolean(item.videoId);
+
+    return {
+      platform,
+      isVertical,
+      embeddable,
+      meta: PLATFORM_META[platform] || PLATFORM_META.link,
     };
   }
 
   async function fetchMetadata(parsed) {
     if (!parsed || !parsed.canonicalUrl) return null;
+    if (parsed.platform && parsed.platform !== 'youtube' && parsed.platform !== 'tiktok') {
+      // Instagram/Facebook/generic links rarely allow CORS oEmbed; skip slow failed fetches
+      return {
+        title: parsed.defaultTitle || '',
+        channel: parsed.channel || '',
+        thumbnail: parsed.thumbnail || '',
+      };
+    }
+
     const lookupUrl =
-      parsed.videoId
+      parsed.platform === 'youtube' && parsed.videoId
         ? `https://www.youtube.com/watch?v=${parsed.videoId}`
         : parsed.canonicalUrl;
 
@@ -151,7 +417,7 @@
       if (!json || json.error) return null;
       return {
         title: String(json.title || '').trim(),
-        channel: String(json.author_name || '').trim(),
+        channel: String(json.author_name || parsed.channel || '').trim(),
         thumbnail: String(json.thumbnail_url || parsed.thumbnail || '').trim(),
       };
     } catch (e) {
@@ -163,6 +429,28 @@
 
   function buildEmbedUrl(item, opts = {}) {
     if (!item) return '';
+    const info = getMediaInfo(item);
+
+    if (info.platform === 'instagram') {
+      if (!item.videoId) return '';
+      const seg = item.kind === 'instagram_post' ? 'p' : 'reel';
+      return `https://www.instagram.com/${seg}/${encodeURIComponent(item.videoId)}/embed/`;
+    }
+
+    if (info.platform === 'facebook') {
+      if (!info.embeddable || !item.url) return '';
+      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+        item.url
+      )}&show_text=false&t=0`;
+    }
+
+    if (info.platform === 'tiktok') {
+      if (!item.videoId) return '';
+      return `https://www.tiktok.com/embed/v2/${encodeURIComponent(item.videoId)}`;
+    }
+
+    if (info.platform !== 'youtube') return '';
+
     const host = 'https://www.youtube.com';
     const params = new URLSearchParams();
     params.set('rel', '0');
@@ -190,6 +478,63 @@
       return `${host}/embed/${encodeURIComponent(item.videoId)}?${params.toString()}`;
     }
     return '';
+  }
+
+  const RESUME_KEY = 'german_trainer_video_resume_v1';
+
+  function loadResumeMap() {
+    try {
+      const raw = localStorage.getItem(RESUME_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveResumePosition(videoKey, seconds) {
+    const sec = Math.floor(Number(seconds) || 0);
+    if (!videoKey || sec < 2) return loadResumeMap();
+    const map = loadResumeMap();
+    map[String(videoKey)] = { seconds: sec, updatedAt: Date.now() };
+    try {
+      localStorage.setItem(RESUME_KEY, JSON.stringify(map));
+    } catch (e) {}
+    return map;
+  }
+
+  function getLatestLinkedLessonEnd(video) {
+    const linked = getVideoLinkedLessons(video);
+    if (linked.length === 0) return null;
+    let best = null;
+    for (const rawL of linked) {
+      const meta = parseLessonMeta(rawL);
+      if (meta.endSeconds !== null && meta.endSeconds > 0) {
+        if (!best || meta.endSeconds > best.endSeconds) {
+          best = {
+            rawLesson: rawL,
+            cleanName: meta.cleanName,
+            endSeconds: meta.endSeconds,
+            endLabel: meta.endLabel,
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  function sendYouTubeListeningHandshake(iframeEl) {
+    if (!iframeEl || !iframeEl.contentWindow) return;
+    try {
+      iframeEl.contentWindow.postMessage(
+        JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+        '*'
+      );
+      iframeEl.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
+        '*'
+      );
+    } catch (e) {}
   }
 
   function seekIframePlayer(iframeEl, seconds) {
@@ -448,9 +793,16 @@
   }
 
   window.VideoStudio = {
+    PLATFORM_META,
     parseYouTubeUrl,
+    parseMediaUrl,
+    getMediaInfo,
     fetchMetadata,
     buildEmbedUrl,
+    loadResumeMap,
+    saveResumePosition,
+    getLatestLinkedLessonEnd,
+    sendYouTubeListeningHandshake,
     seekIframePlayer,
     parseChaptersFromText,
     fetchChaptersViaAppsScript,

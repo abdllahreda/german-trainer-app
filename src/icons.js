@@ -244,5 +244,21 @@
       ['circle', { cx: 12, cy: 12, r: 10 }],
       ['polyline', { points: '12 6 12 12 16 14' }],
     ]),
+    PictureInPicture2: makeIcon([
+      ['path', { d: 'M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4' }],
+      ['rect', { width: 10, height: 7, x: 12, y: 13, rx: 2 }],
+    ]),
+    Maximize2: makeIcon([
+      ['polyline', { points: '15 3 21 3 21 9' }],
+      ['polyline', { points: '9 21 3 21 3 15' }],
+      ['line', { x1: 21, x2: 14, y1: 3, y2: 10 }],
+      ['line', { x1: 3, x2: 10, y1: 21, y2: 14 }],
+    ]),
+    Minimize2: makeIcon([
+      ['polyline', { points: '4 14 10 14 10 20' }],
+      ['polyline', { points: '20 10 14 10 14 4' }],
+      ['line', { x1: 14, x2: 21, y1: 10, y2: 3 }],
+      ['line', { x1: 3, x2: 10, y1: 21, y2: 14 }],
+    ]),
   };
 })();

@@ -44,6 +44,9 @@
     ArrowLeftRight,
     Video,
     Clock,
+    PictureInPicture2,
+    Maximize2,
+    Minimize2,
   } = window.AppIcons;
 
   const LIGHT_THEME = {
@@ -842,7 +845,15 @@
       window.VideoStudio ? window.VideoStudio.loadResumeMap() : {}
     );
     const [videoLiveSeconds, setVideoLiveSeconds] = useState(0);
+    const [miniPlayerActive, setMiniPlayerActive] = useState(false);
+    const [miniPlayerCollapsed, setMiniPlayerCollapsed] = useState(false);
+    const [miniPlayerLarge, setMiniPlayerLarge] = useState(false);
+    const [miniPlayerPos, setMiniPlayerPos] = useState(null); // null = bottom-left default, or { x, y }
+    const [miniDragging, setMiniDragging] = useState(false);
     const lastSavedResumeRef = useRef({ id: null, sec: 0, at: 0 });
+    const videoIsPlayingRef = useRef(false);
+    const prevTabRef = useRef(activeTab);
+    const miniDragRef = useRef(null);
     const videoPlayerRef = useRef(null);
     const videoIframeRef = useRef(null);
     const [formState, setFormState] = useState({
@@ -2046,10 +2057,12 @@
       return safeVideos.find((v) => v.id === activeVideoId) || safeVideos[0];
     }, [safeVideos, activeVideoId]);
 
-    // Live YouTube playback position tracking (auto-remembers exact second you paused/left)
+    // Live YouTube playback position tracking (stays active in both docked Studio AND floating Mini-Player!)
     useEffect(() => {
-      if (activeTab !== 'videos' || !activeVideo || !window.VideoStudio) {
+      const playerMounted = activeTab === 'videos' || miniPlayerActive;
+      if (!playerMounted || !activeVideo || !window.VideoStudio) {
         setVideoLiveSeconds(0);
+        videoIsPlayingRef.current = false;
         return;
       }
       const mInfo = window.VideoStudio.getMediaInfo(activeVideo);
@@ -2075,6 +2088,14 @@
         if (!payload || typeof payload !== 'object') return;
         const info = payload.info;
         if (!info || typeof info !== 'object') return;
+
+        if (typeof info.playerState === 'number') {
+          if (info.playerState === 1 || info.playerState === 3) {
+            videoIsPlayingRef.current = true;
+          } else if (info.playerState === 0 || info.playerState === 2) {
+            videoIsPlayingRef.current = false;
+          }
+        }
 
         if (typeof info.currentTime === 'number' && Number.isFinite(info.currentTime)) {
           const sec = Math.floor(info.currentTime);
@@ -2109,7 +2130,96 @@
         clearTimeout(t1);
         clearTimeout(t2);
       };
-    }, [activeTab, activeVideo && activeVideo.id, videoPlayNonce]);
+    }, [activeTab === 'videos' || miniPlayerActive, activeVideo && activeVideo.id, videoPlayNonce]);
+
+    // Auto-float into Mini-Player if user leaves Videos tab while a video is actively playing
+    useEffect(() => {
+      if (prevTabRef.current === 'videos' && activeTab !== 'videos') {
+        if (videoIsPlayingRef.current && activeVideo && window.VideoStudio) {
+          const mInfo = window.VideoStudio.getMediaInfo(activeVideo);
+          if (mInfo.embeddable) {
+            setMiniPlayerActive(true);
+            setMiniPlayerCollapsed(false);
+          }
+        }
+      }
+      prevTabRef.current = activeTab;
+    }, [activeTab, activeVideo]);
+
+    // Re-clamp floating mini-player position on viewport resize / phone rotation
+    useEffect(() => {
+      if (!miniPlayerActive) return;
+      const onWinResize = () => {
+        setMiniPlayerPos((prev) => {
+          if (!prev) return prev;
+          const vw = window.innerWidth || document.documentElement.clientWidth;
+          const vh = window.innerHeight || document.documentElement.clientHeight;
+          const maxW = vw <= 640 ? Math.min(235, vw - 24) : 330;
+          return {
+            x: Math.max(8, Math.min(prev.x, vw - maxW - 8)),
+            y: Math.max(8, Math.min(prev.y, vh - 56)),
+          };
+        });
+      };
+      window.addEventListener('resize', onWinResize);
+      return () => window.removeEventListener('resize', onWinResize);
+    }, [miniPlayerActive]);
+
+    // Smooth mouse & touch dragging for Floating Mini-Player (clamped safely inside viewport)
+    useEffect(() => {
+      if (!miniDragging) return;
+      const getPt = (ev) => {
+        if (ev.touches && ev.touches[0]) return { cx: ev.touches[0].clientX, cy: ev.touches[0].clientY };
+        return { cx: ev.clientX, cy: ev.clientY };
+      };
+      const onMove = (ev) => {
+        const drag = miniDragRef.current;
+        if (!drag) return;
+        const { cx, cy } = getPt(ev);
+        const vw = window.innerWidth || document.documentElement.clientWidth;
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        const nx = Math.max(8, Math.min(Math.round(drag.startLeft + (cx - drag.startX)), vw - drag.width - 8));
+        const ny = Math.max(8, Math.min(Math.round(drag.startTop + (cy - drag.startY)), vh - 56));
+        setMiniPlayerPos({ x: nx, y: ny });
+      };
+      const onUp = () => {
+        setMiniDragging(false);
+        miniDragRef.current = null;
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('touchmove', onMove, { passive: true });
+      window.addEventListener('touchend', onUp);
+      return () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('touchmove', onMove);
+        window.removeEventListener('touchend', onUp);
+      };
+    }, [miniDragging]);
+
+    const handleStartMiniDrag = (e) => {
+      if (e.target && e.target.closest && e.target.closest('button, a')) return;
+      const cardEl = videoPlayerRef.current;
+      if (!cardEl) return;
+      const rect = cardEl.getBoundingClientRect();
+      const pt = e.touches && e.touches[0] ? e.touches[0] : e;
+      miniDragRef.current = {
+        startX: pt.clientX,
+        startY: pt.clientY,
+        startLeft: rect.left,
+        startTop: rect.top,
+        width: rect.width,
+      };
+      setMiniDragging(true);
+    };
+
+    const handleLaunchFloatingMiniPlayer = (targetTab = 'summary') => {
+      setMiniPlayerActive(true);
+      setMiniPlayerCollapsed(false);
+      setActiveTab(targetTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     const availableVideoPlatforms = useMemo(() => {
       if (!window.VideoStudio) return [];
@@ -2379,6 +2489,7 @@
       if (seconds === null || seconds === undefined) return;
       const sec = Math.max(0, Math.floor(Number(seconds) || 0));
       setActiveChapterSec(sec);
+      videoIsPlayingRef.current = true;
       if (activeVideo && sec >= 2 && window.VideoStudio) {
         setVideoLiveSeconds(sec);
         lastSavedResumeRef.current = { id: activeVideo.id, sec, at: Date.now() };
@@ -7513,8 +7624,8 @@
             </main>
           `}
 
-          <!-- SECTION 5: MULTI-PLATFORM VIDEO & STUDY RESOURCES STUDIO -->
-          ${activeTab === 'videos' &&
+          <!-- SECTION 5: MULTI-PLATFORM VIDEO & STUDY RESOURCES STUDIO (Stays mounted seamlessly as Floating Mini-Player when browsing other tabs!) -->
+          ${(activeTab === 'videos' || (miniPlayerActive && activeVideo)) &&
           (() => {
             const activeMediaInfo =
               activeVideo && window.VideoStudio
@@ -7527,10 +7638,14 @@
                     autoplay: videoPlayNonce > 0 && videoStartAt > 0,
                   })
                 : '';
+            const isFloatingMini = activeTab !== 'videos' && miniPlayerActive && Boolean(embedUrl);
+            if (activeTab !== 'videos' && !isFloatingMini) return null;
+
             const activeChapters =
               activeVideo && Array.isArray(activeVideo.chapters) ? activeVideo.chapters : [];
             const isYouTubeActive = activeMediaInfo.platform === 'youtube';
             const isInstagramPost = activeVideo && activeVideo.kind === 'instagram_post';
+            const isVerticalFrame = activeMediaInfo.isVertical || isInstagramPost;
             const savedResumeSec =
               activeVideo && videoResumeMap[activeVideo.id] ? Number(videoResumeMap[activeVideo.id].seconds || 0) : 0;
             const latestLessonEnd =
@@ -7538,87 +7653,178 @@
                 ? window.VideoStudio.getLatestLinkedLessonEnd(activeVideo)
                 : null;
 
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+            const isSmallScreen = vw <= 640;
+            const miniWidth = miniPlayerCollapsed
+              ? isSmallScreen
+                ? Math.min(270, vw - 24)
+                : 300
+              : isVerticalFrame
+              ? isSmallScreen
+                ? miniPlayerLarge
+                  ? Math.min(250, vw - 24)
+                  : 190
+                : miniPlayerLarge
+                ? 280
+                : 220
+              : isSmallScreen
+              ? miniPlayerLarge
+                ? Math.min(340, vw - 24)
+                : Math.min(235, vw - 24)
+              : miniPlayerLarge
+              ? 460
+              : 330;
+
+            const clampedMiniX = miniPlayerPos
+              ? Math.max(8, Math.min(miniPlayerPos.x, vw - miniWidth - 8))
+              : null;
+            const clampedMiniY = miniPlayerPos
+              ? Math.max(8, Math.min(miniPlayerPos.y, vh - 56))
+              : null;
+
+            const floatingCardStyle = isFloatingMini
+              ? {
+                  position: 'fixed',
+                  zIndex: 45,
+                  width: `${miniWidth}px`,
+                  maxWidth: 'calc(100vw - 16px)',
+                  ...(miniPlayerPos
+                    ? { left: `${clampedMiniX}px`, top: `${clampedMiniY}px` }
+                    : {
+                        left: isSmallScreen ? '12px' : '20px',
+                        bottom: 'max(14px, env(safe-area-inset-bottom, 14px))',
+                      }),
+                  backgroundColor: THEME.card,
+                  borderColor: THEME.primary,
+                }
+              : undefined;
+
+            const stageOuterClass = isFloatingMini
+              ? 'w-full bg-black'
+              : isVerticalFrame
+              ? 'w-full flex flex-col items-center justify-center py-3 px-2'
+              : 'relative w-full bg-black';
+
+            const stageOuterStyle = isFloatingMini
+              ? miniPlayerCollapsed
+                ? { height: '1px', overflow: 'hidden', opacity: 0, pointerEvents: 'none' }
+                : undefined
+              : isVerticalFrame
+              ? { backgroundColor: isDark ? '#090F0E' : '#111827' }
+              : undefined;
+
+            const stageInnerClass = isFloatingMini
+              ? 'w-full bg-black'
+              : isVerticalFrame
+              ? `w-full rounded-xl overflow-hidden shadow-xl bg-white ${
+                  isInstagramPost ? 'max-w-[440px]' : 'max-w-[360px]'
+                }`
+              : 'w-full h-full';
+
+            const stageInnerStyle = isFloatingMini
+              ? isVerticalFrame
+                ? { height: `${Math.round(miniWidth * (isInstagramPost ? 1.18 : 1.55))}px` }
+                : { aspectRatio: '16 / 9' }
+              : isVerticalFrame
+              ? {
+                  height:
+                    activeMediaInfo.platform === 'instagram'
+                      ? '560px'
+                      : activeMediaInfo.platform === 'tiktok'
+                      ? '580px'
+                      : '540px',
+                }
+              : { aspectRatio: '16 / 9' };
+
             return html`
-              <main data-canvas-id="videos-section" className="space-y-4">
-                ${renderSectionSubBar('library')}
+              <main
+                data-canvas-id="videos-section"
+                className=${isFloatingMini ? 'pointer-events-none' : 'space-y-4'}
+              >
+                ${!isFloatingMini && renderSectionSubBar('library')}
 
                 <!-- Top Add Multi-Platform Video / Reel / Study Resource Bar -->
-                <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div
-                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                ${!isFloatingMini &&
+                html`
+                  <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div
+                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                        >
+                          <${Video} className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm sm:text-base font-bold leading-tight">
+                            استوديو الفيديوهات والمصادر التعليمية
+                          </h2>
+                          <p className="text-[11px] text-slate-500">
+                            الصق رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي — وتعلم مع المترجم والقاموس في نفس الشاشة
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <form onSubmit=${handleAddVideo} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        data-canvas-id="video-url-input"
+                        value=${videoUrlInput}
+                        onChange=${(e) => {
+                          setVideoUrlInput(e.target.value);
+                          if (videoAddError) setVideoAddError('');
+                        }}
+                        placeholder="رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي موقع..."
+                        className="sm:col-span-5 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
+                      />
+                      <input
+                        type="text"
+                        data-canvas-id="video-title-input"
+                        value=${videoTitleInput}
+                        onChange=${(e) => setVideoTitleInput(e.target.value)}
+                        placeholder="عنوان اختياري (مفيد للريلز والروابط)"
+                        className="sm:col-span-3 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
+                      />
+                      <select
+                        value=${videoLessonInput}
+                        onChange=${(e) => setVideoLessonInput(e.target.value)}
+                        className="sm:col-span-2 px-2.5 py-2 rounded-xl border border-black/[0.14] text-sm font-medium bg-white"
                       >
-                        <${Video} className="w-4 h-4" />
+                        <option value="عام">عام</option>
+                        ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
+                      </select>
+                      <button
+                        type="submit"
+                        data-canvas-id="video-add-btn"
+                        disabled=${videoAddBusy}
+                        style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                        className="sm:col-span-2 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold shadow-xs hover:opacity-95 disabled:opacity-60 whitespace-nowrap"
+                      >
+                        ${videoAddBusy
+                          ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الجلب...</span>`
+                          : html`<${Plus} className="w-4 h-4" /><span>إضافة</span>`}
+                      </button>
+                    </form>
+
+                    ${videoAddError &&
+                    html`
+                      <div
+                        style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2"
+                      >
+                        <${XCircle} className="w-4 h-4 shrink-0" />
+                        <span>${videoAddError}</span>
                       </div>
-                      <div>
-                        <h2 className="text-sm sm:text-base font-bold leading-tight">
-                          استوديو الفيديوهات والمصادر التعليمية
-                        </h2>
-                        <p className="text-[11px] text-slate-500">
-                          الصق رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي — وتعلم مع المترجم والقاموس في نفس الشاشة
-                        </p>
-                      </div>
-                    </div>
+                    `}
                   </div>
-
-                  <form onSubmit=${handleAddVideo} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      data-canvas-id="video-url-input"
-                      value=${videoUrlInput}
-                      onChange=${(e) => {
-                        setVideoUrlInput(e.target.value);
-                        if (videoAddError) setVideoAddError('');
-                      }}
-                      placeholder="رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي موقع..."
-                      className="sm:col-span-5 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
-                    />
-                    <input
-                      type="text"
-                      data-canvas-id="video-title-input"
-                      value=${videoTitleInput}
-                      onChange=${(e) => setVideoTitleInput(e.target.value)}
-                      placeholder="عنوان اختياري (مفيد للريلز والروابط)"
-                      className="sm:col-span-3 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
-                    />
-                    <select
-                      value=${videoLessonInput}
-                      onChange=${(e) => setVideoLessonInput(e.target.value)}
-                      className="sm:col-span-2 px-2.5 py-2 rounded-xl border border-black/[0.14] text-sm font-medium bg-white"
-                    >
-                      <option value="عام">عام</option>
-                      ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
-                    </select>
-                    <button
-                      type="submit"
-                      data-canvas-id="video-add-btn"
-                      disabled=${videoAddBusy}
-                      style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
-                      className="sm:col-span-2 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold shadow-xs hover:opacity-95 disabled:opacity-60 whitespace-nowrap"
-                    >
-                      ${videoAddBusy
-                        ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الجلب...</span>`
-                        : html`<${Plus} className="w-4 h-4" /><span>إضافة</span>`}
-                    </button>
-                  </form>
-
-                  ${videoAddError &&
-                  html`
-                    <div
-                      style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
-                      className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2"
-                    >
-                      <${XCircle} className="w-4 h-4 shrink-0" />
-                      <span>${videoAddError}</span>
-                    </div>
-                  `}
-                </div>
+                `}
 
                 ${safeVideos.length === 0
-                  ? html`
+                  ? !isFloatingMini &&
+                    html`
                       <div className="app-card bg-white rounded-2xl border p-8 sm:p-10 text-center space-y-3">
                         <div
                           style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -7633,71 +7839,129 @@
                       </div>
                     `
                   : html`
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                      <div className=${isFloatingMini ? '' : 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start'}>
                         <!-- Main Player + Study Tools + Timestamp Notes (8 cols on desktop) -->
-                        <div className="lg:col-span-8 space-y-3.5 min-w-0">
+                        <div className=${isFloatingMini ? '' : 'lg:col-span-8 space-y-3.5 min-w-0'}>
                           ${activeVideo &&
                           html`
                             <div
                               ref=${videoPlayerRef}
-                              data-canvas-id="video-player-card"
-                              className="app-card bg-white rounded-2xl border overflow-hidden"
+                              data-canvas-id=${isFloatingMini ? 'floating-mini-player' : 'video-player-card'}
+                              style=${floatingCardStyle}
+                              className=${
+                                isFloatingMini
+                                  ? 'pointer-events-auto rounded-2xl border-2 shadow-2xl overflow-hidden select-none'
+                                  : 'app-card bg-white rounded-2xl border overflow-hidden'
+                              }
                             >
-                              <!-- Adaptive Player Stage: Vertical 9:16 for Reels/Shorts/TikTok, 16:9 for YouTube/FB Videos, Card for Links -->
-                              ${embedUrl
-                                ? activeMediaInfo.isVertical || isInstagramPost
-                                  ? html`
-                                      <div
-                                        data-canvas-id="video-vertical-stage"
-                                        className="w-full flex flex-col items-center justify-center py-3 px-2"
-                                        style=${{ backgroundColor: isDark ? '#090F0E' : '#111827' }}
+                              <!-- Floating Mini-Player Draggable Header Bar -->
+                              ${isFloatingMini &&
+                              html`
+                                <div
+                                  data-canvas-id="mini-player-drag-bar"
+                                  onMouseDown=${handleStartMiniDrag}
+                                  onTouchStart=${handleStartMiniDrag}
+                                  style=${{
+                                    backgroundColor: isDark ? '#142420' : THEME.lane,
+                                    color: THEME.fg,
+                                    cursor: miniDragging ? 'grabbing' : 'grab',
+                                  }}
+                                  className="px-2.5 py-1.5 flex items-center justify-between gap-1.5 border-b border-black/[0.1]"
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style=${{ backgroundColor: THEME.primary }}
+                                    />
+                                    <span className="text-[11px] font-bold truncate" title=${activeVideo.title}>
+                                      ${activeVideo.title}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      data-canvas-id="mini-player-collapse-btn"
+                                      onClick=${() => setMiniPlayerCollapsed((c) => !c)}
+                                      className="p-1 rounded-lg hover:bg-black/[0.08] text-xs font-bold leading-none"
+                                      title=${miniPlayerCollapsed ? 'إظهار الفيديو' : 'طي للصوت فقط'}
+                                    >
+                                      ${miniPlayerCollapsed ? '▲' : '▼'}
+                                    </button>
+                                    ${!miniPlayerCollapsed &&
+                                    html`
+                                      <button
+                                        type="button"
+                                        data-canvas-id="mini-player-size-btn"
+                                        onClick=${() => setMiniPlayerLarge((l) => !l)}
+                                        className="p-1 rounded-lg hover:bg-black/[0.08]"
+                                        title=${miniPlayerLarge ? 'تصغير الحجم' : 'تكبير الحجم'}
                                       >
-                                        <div
-                                          className=${`w-full rounded-xl overflow-hidden shadow-xl bg-white ${
-                                            isInstagramPost ? 'max-w-[440px]' : 'max-w-[360px]'
-                                          }`}
-                                          style=${{
-                                            height:
-                                              activeMediaInfo.platform === 'instagram'
-                                                ? '560px'
-                                                : activeMediaInfo.platform === 'tiktok'
-                                                ? '580px'
-                                                : '540px',
-                                          }}
-                                        >
-                                          <iframe
-                                            ref=${videoIframeRef}
-                                            key=${`${activeVideo.id}-${videoPlayNonce}`}
-                                            src=${embedUrl}
-                                            title=${activeVideo.title || 'Embedded Media Player'}
-                                            className="w-full h-full border-0"
-                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                            referrerPolicy="strict-origin-when-cross-origin"
-                                            allowFullScreen
-                                          />
-                                        </div>
-                                      </div>
-                                    `
-                                  : html`
-                                      <div className="relative w-full bg-black" style=${{ aspectRatio: '16 / 9' }}>
+                                        ${miniPlayerLarge
+                                          ? html`<${Minimize2} className="w-3.5 h-3.5" />`
+                                          : html`<${Maximize2} className="w-3.5 h-3.5" />`}
+                                      </button>
+                                    `}
+                                    <button
+                                      type="button"
+                                      data-canvas-id="mini-player-expand-studio-btn"
+                                      onClick=${() => {
+                                        setMiniPlayerCollapsed(false);
+                                        setActiveTab('videos');
+                                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                                      }}
+                                      style=${{ color: THEME.primary }}
+                                      className="p-1 rounded-lg hover:bg-black/[0.08]"
+                                      title="العودة لشاشة الفيديو الكاملة"
+                                    >
+                                      <${Video} className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-canvas-id="mini-player-close-btn"
+                                      onClick=${() => {
+                                        videoIsPlayingRef.current = false;
+                                        setMiniPlayerActive(false);
+                                        setMiniPlayerCollapsed(false);
+                                      }}
+                                      className="p-1 rounded-lg hover:bg-red-500/15 hover:text-red-600"
+                                      title="إغلاق المشغّل المصغّر"
+                                    >
+                                      <${X} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              `}
+
+                              <!-- SINGLE PERSISTENT MEDIA STAGE & IFRAME (Identical DOM path in Docked & Floating states = ZERO Reload!) -->
+                              ${embedUrl
+                                ? html`
+                                    <div
+                                      data-canvas-id=${isVerticalFrame && !isFloatingMini ? 'video-vertical-stage' : 'video-media-stage'}
+                                      className=${stageOuterClass}
+                                      style=${stageOuterStyle}
+                                    >
+                                      <div className=${stageInnerClass} style=${stageInnerStyle}>
                                         <iframe
                                           ref=${videoIframeRef}
                                           key=${`${activeVideo.id}-${videoPlayNonce}`}
                                           src=${embedUrl}
-                                          title=${activeVideo.title || 'Video Player'}
+                                          title=${activeVideo.title || 'Media Player'}
                                           onLoad=${() => {
                                             if (isYouTubeActive && window.VideoStudio && videoIframeRef.current) {
                                               window.VideoStudio.sendYouTubeListeningHandshake(videoIframeRef.current);
                                             }
                                           }}
-                                          className="w-full h-full border-0"
+                                          className=${`w-full h-full border-0 ${miniDragging ? 'pointer-events-none' : ''}`}
                                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                                           referrerPolicy="strict-origin-when-cross-origin"
                                           allowFullScreen
                                         />
                                       </div>
-                                    `
-                                : html`
+                                    </div>
+                                  `
+                                : !isFloatingMini &&
+                                  html`
                                     <div
                                       data-canvas-id="video-resource-fallback-card"
                                       style=${{ backgroundColor: THEME.lane }}
@@ -7733,7 +7997,9 @@
                                     </div>
                                   `}
 
-                              <!-- Video Title + Platform Badge + Instant Side-by-Side Study Toolbar -->
+                              <!-- Video Title + Platform Badge + Instant Side-by-Side Study Toolbar (Docked Mode Only) -->
+                              ${!isFloatingMini &&
+                              html`
                               <div className="p-3.5 sm:p-4 space-y-3">
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                   <div className="min-w-0 flex-1">
@@ -7912,6 +8178,21 @@
                                     <span>إضافة كلمة لقاموسي</span>
                                   </button>
 
+                                  ${embedUrl &&
+                                  html`
+                                    <button
+                                      type="button"
+                                      data-canvas-id="video-float-btn"
+                                      onClick=${() => handleLaunchFloatingMiniPlayer('summary')}
+                                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold hover:opacity-90"
+                                      title="تصغير الفيديو كمشغّل عائم ومواصلة تصفح الكلمات والاختبارات"
+                                    >
+                                      <${PictureInPicture2} className="w-3.5 h-3.5" />
+                                      <span>مشغّل عائم</span>
+                                    </button>
+                                  `}
+
                                   <a
                                     href=${activeVideo.url}
                                     target="_blank"
@@ -7925,10 +8206,12 @@
                                   </a>
                                 </div>
                               </div>
+                              `}
                             </div>
 
-                            <!-- Linked Curriculum Lessons for This Video (Auto-Parsed Timestamps + Vocab & Quiz Shortcuts) -->
-                            ${(() => {
+                            <!-- Linked Curriculum Lessons for This Video (Docked Mode Only) -->
+                            ${!isFloatingMini &&
+                            (() => {
                               const linkedRaw = window.VideoStudio
                                 ? window.VideoStudio.getVideoLinkedLessons(activeVideo)
                                 : [];
@@ -8101,8 +8384,8 @@
                               `;
                             })()}
 
-                            <!-- Interactive Video Chapters (YouTube Sections — Only for YouTube Videos) -->
-                            ${isYouTubeActive &&
+                            <!-- Interactive Video Chapters (YouTube Sections — Only for YouTube Videos in Docked Mode) -->
+                            ${!isFloatingMini && isYouTubeActive &&
                             (() => {
                               const chQ = chapterSearch.trim().toLowerCase();
                               const visibleChapters = chQ
@@ -8302,7 +8585,9 @@
                               `;
                             })()}
 
-                            <!-- Timestamped Study Notes for Active Video -->
+                            <!-- Timestamped Study Notes for Active Video (Docked Mode Only) -->
+                            ${!isFloatingMini &&
+                            html`
                             <div className="app-card bg-white rounded-2xl border p-4 space-y-3">
                               <div className="flex items-center justify-between gap-2">
                                 <h4 className="text-sm font-bold flex items-center gap-1.5">
@@ -8403,10 +8688,13 @@
                                 </div>
                               `}
                             </div>
+                            `}
                           `}
                         </div>
 
-                        <!-- Saved Video Library Sidebar (4 cols on desktop) -->
+                        <!-- Saved Video Library Sidebar (Docked Mode Only — 4 cols on desktop) -->
+                        ${!isFloatingMini &&
+                        html`
                         <div className="lg:col-span-4 app-card bg-white rounded-2xl border p-3.5 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
                                   <h3 className="text-sm font-bold">مكتبة الفيديوهات والمصادر (${filteredVideos.length})</h3>
@@ -8584,6 +8872,7 @@
                             })}
                           </div>
                         </div>
+                        `}
                       </div>
                     `}
               </main>
@@ -8932,7 +9221,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.28'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.29'})</span>
                   </button>
 
                   <button

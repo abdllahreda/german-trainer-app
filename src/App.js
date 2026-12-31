@@ -238,6 +238,176 @@
     return copy;
   }
 
+  // ── 3-Layer Semantic & Duplicate-Word Quiz Guard ────────────────────────────
+  // Prevents the same German word repeated across lessons (e.g. "رجل" vs "الرجل / الزوج")
+  // or synonymous Arabic/English meanings from colliding as competing quiz options
+  // or unfair "false" True/False statements.
+  const AR_KEEP_AL_WORDS = new Set([
+    'الي',
+    'الله',
+    'الذي',
+    'التي',
+    'الذين',
+    'اللذان',
+    'اللتان',
+    'اللواتي',
+    'اللائي',
+    'الان',
+  ]);
+
+  function normalizeGermanKey(str) {
+    let s = String(str || '').trim().toLowerCase();
+    s = s.replace(/^(der|die|das|ein|eine|einen|einem|einer|den|dem|des)\s+(?=\S)/i, '');
+    s = s.replace(/[؟?!.,;:"'«»()\[\]{}–—-]/g, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function normalizeArabicChunk(str) {
+    const s = String(str || '')
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي')
+      .replace(/[؟?!.,;:،؛"'«»()\[\]{}–—-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+    if (!s) return '';
+    return s
+      .split(' ')
+      .map((w) => {
+        if (w.length >= 4 && w.startsWith('ال') && !AR_KEEP_AL_WORDS.has(w)) {
+          return w.slice(2);
+        }
+        return w;
+      })
+      .join(' ')
+      .trim();
+  }
+
+  function extractArabicMeaningTokens(arabicStr) {
+    const tokens = new Set();
+    const raw = String(arabicStr || '').trim();
+    if (!raw || raw === '—') return tokens;
+
+    const noParen = raw.replace(/\([^)]*\)/g, ' ');
+    // Split synonyms on "/", "؛", ";", "|", or " أو " (never split on Arabic comma "،" inside sentences)
+    const parts = noParen.split(/[/؛;|]|\s+أو\s+/);
+    for (const p of parts) {
+      const norm = normalizeArabicChunk(p);
+      if (norm.length >= 2) tokens.add(norm);
+    }
+    const fullNoParen = normalizeArabicChunk(noParen);
+    if (fullNoParen.length >= 2) tokens.add(fullNoParen);
+    const fullWithParen = normalizeArabicChunk(raw);
+    if (fullWithParen.length >= 2) tokens.add(fullWithParen);
+    return tokens;
+  }
+
+  function extractEnglishMeaningTokens(englishStr) {
+    const tokens = new Set();
+    const raw = String(englishStr || '').trim();
+    if (!raw || raw === '—') return tokens;
+
+    const noParen = raw.replace(/\([^)]*\)/g, ' ');
+    const parts = noParen.split(/[/;|]/);
+    for (const p of parts) {
+      let norm = p
+        .toLowerCase()
+        .replace(/[?!.,;:"'()\[\]{}–—-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      norm = norm.replace(/^(the|a|an|to)\s+(?=\S)/, '').trim();
+      if (norm.length >= 2) tokens.add(norm);
+    }
+    return tokens;
+  }
+
+  function setsOverlap(setA, setB) {
+    if (!setA || !setB || setA.size === 0 || setB.size === 0) return false;
+    const [smaller, larger] = setA.size <= setB.size ? [setA, setB] : [setB, setA];
+    for (const val of smaller) {
+      if (larger.has(val)) return true;
+    }
+    return false;
+  }
+
+  function buildQuizSemanticsIndex(allItems) {
+    const metaByItem = new WeakMap();
+    const pooledByGermanKey = new Map();
+
+    for (const it of allItems) {
+      const deKey = normalizeGermanKey(it.german);
+      const arTokens = extractArabicMeaningTokens(it.arabic);
+      const enTokens = extractEnglishMeaningTokens(it.english);
+      metaByItem.set(it, { deKey, arTokens, enTokens });
+
+      if (deKey) {
+        let bucket = pooledByGermanKey.get(deKey);
+        if (!bucket) {
+          bucket = { arTokens: new Set(), enTokens: new Set() };
+          pooledByGermanKey.set(deKey, bucket);
+        }
+        for (const t of arTokens) bucket.arTokens.add(t);
+        for (const t of enTokens) bucket.enTokens.add(t);
+      }
+    }
+
+    const getMeta = (it) => {
+      let m = metaByItem.get(it);
+      if (!m) {
+        m = {
+          deKey: normalizeGermanKey(it?.german),
+          arTokens: extractArabicMeaningTokens(it?.arabic),
+          enTokens: extractEnglishMeaningTokens(it?.english),
+        };
+        if (it && typeof it === 'object') metaByItem.set(it, m);
+      }
+      return m;
+    };
+
+    const getTargetForbidden = (targetItem) => {
+      const m = getMeta(targetItem);
+      const pooled = m.deKey ? pooledByGermanKey.get(m.deKey) : null;
+      return {
+        deKey: m.deKey,
+        arTokens: new Set([...m.arTokens, ...(pooled ? pooled.arTokens : [])]),
+        enTokens: new Set([...m.enTokens, ...(pooled ? pooled.enTokens : [])]),
+      };
+    };
+
+    const conflictsWithUsed = (cand, usedDeKeys, usedArTokens, usedEnTokens) => {
+      const cm = getMeta(cand);
+      if (cm.deKey && usedDeKeys.has(cm.deKey)) return true;
+      if (setsOverlap(cm.arTokens, usedArTokens)) return true;
+      if (setsOverlap(cm.enTokens, usedEnTokens)) return true;
+      return false;
+    };
+
+    const markUsed = (cand, usedDeKeys, usedArTokens, usedEnTokens) => {
+      const cm = getMeta(cand);
+      if (cm.deKey) usedDeKeys.add(cm.deKey);
+      for (const t of cm.arTokens) usedArTokens.add(t);
+      for (const t of cm.enTokens) usedEnTokens.add(t);
+    };
+
+    return { getMeta, getTargetForbidden, conflictsWithUsed, markUsed };
+  }
+
+  // Expose semantic helpers for quick diagnostics / verification
+  if (typeof window !== 'undefined') {
+    window.__QuizSemantics = {
+      normalizeGermanKey,
+      normalizeArabicChunk,
+      extractArabicMeaningTokens,
+      extractEnglishMeaningTokens,
+      setsOverlap,
+      buildQuizSemanticsIndex,
+    };
+  }
+
   // Smart German Writing / Dictation Evaluator
   const GERMAN_SPECIAL_KEYS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
@@ -1260,7 +1430,7 @@
     const quizQuestions = useMemo(() => {
       const deckItems = latestItemsRef.current;
       const sessionKeySet = quizFormat === 'mistakes' ? new Set(mistakesSessionKeys) : null;
-      const pool = deckItems.filter((it) => {
+      const rawPool = deckItems.filter((it) => {
         if (quizFormat === 'mistakes') {
           if (!sessionKeySet || sessionKeySet.size === 0) return false;
           if (!sessionKeySet.has(window.MistakeBank.getItemKey(it))) return false;
@@ -1269,7 +1439,79 @@
         if (quizCategoryFilter.length > 0 && !quizCategoryFilter.includes(it.category)) return false;
         return true;
       });
-      if (pool.length === 0) return [];
+      if (rawPool.length === 0) return [];
+
+      // Deduplicate identical word+article entries repeated across multiple lessons
+      // (keeps the richest row so e.g. "Wasser" 4x or "der Mann" 2x doesn't repeat in the same quiz,
+      // while preserving homographs with different articles like "der Deutsche" vs "die Deutsche").
+      const itemRichness = (it) =>
+        String(it.arabic || '').length * 2 +
+        String(it.notes || '').length +
+        String(it.ipa || '').length +
+        (it.english ? 12 : 0);
+      const dedupMap = new Map();
+      for (const it of rawPool) {
+        const deKey = normalizeGermanKey(it.german);
+        const dedupKey = deKey ? `${deKey}|${it.articleKey || ''}` : `idx:${it.index_}`;
+        const prev = dedupMap.get(dedupKey);
+        if (!prev || itemRichness(it) > itemRichness(prev)) {
+          dedupMap.set(dedupKey, it);
+        }
+      }
+      const pool = Array.from(dedupMap.values());
+
+      // Precompute 3-layer semantic index across the ENTIRE deck (German key + Arabic tokens + English tokens)
+      const sem = buildQuizSemanticsIndex(deckItems);
+
+      const pickSafeDistractors = (targetItem, count, preferSameCategory = true) => {
+        const forbidden = sem.getTargetForbidden(targetItem);
+        const usedDeKeys = new Set(forbidden.deKey ? [forbidden.deKey] : []);
+        const usedArTokens = new Set(forbidden.arTokens);
+        const usedEnTokens = new Set(forbidden.enTokens);
+        const usedExactArabic = new Set([targetItem.arabic]);
+
+        const validOthers = deckItems.filter(
+          (o) =>
+            o.index_ !== targetItem.index_ &&
+            o.arabic &&
+            o.arabic !== '—' &&
+            o.arabic !== targetItem.arabic &&
+            !sem.conflictsWithUsed(o, usedDeKeys, usedArTokens, usedEnTokens)
+        );
+
+        const buckets = preferSameCategory
+          ? [
+              shuffleArray(
+                validOthers.filter(
+                  (o) => o.category === targetItem.category && o.isSentence === targetItem.isSentence
+                )
+              ),
+              shuffleArray(
+                validOthers.filter(
+                  (o) => o.category !== targetItem.category && o.isSentence === targetItem.isSentence
+                )
+              ),
+              shuffleArray(validOthers.filter((o) => o.isSentence !== targetItem.isSentence)),
+            ]
+          : [
+              shuffleArray(validOthers.filter((o) => o.isSentence === targetItem.isSentence)),
+              shuffleArray(validOthers.filter((o) => o.isSentence !== targetItem.isSentence)),
+            ];
+
+        const picked = [];
+        for (const bucket of buckets) {
+          for (const candidate of bucket) {
+            if (picked.length >= count) break;
+            if (usedExactArabic.has(candidate.arabic)) continue;
+            if (sem.conflictsWithUsed(candidate, usedDeKeys, usedArTokens, usedEnTokens)) continue;
+            usedExactArabic.add(candidate.arabic);
+            sem.markUsed(candidate, usedDeKeys, usedArTokens, usedEnTokens);
+            picked.push(candidate);
+          }
+          if (picked.length >= count) break;
+        }
+        return picked;
+      };
 
       const wantsType = (t) => quizQuestionType.length === 0 || quizQuestionType.includes(t);
       const candidates = [];
@@ -1278,28 +1520,7 @@
       if (wantsType('meaning')) {
         const meaningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of meaningPool) {
-          const validOthers = deckItems.filter(
-            (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
-          );
-          const sameCategorySameType = shuffleArray(
-            validOthers.filter((o) => o.category === it.category && o.isSentence === it.isSentence)
-          );
-          const sameTypeOtherCat = shuffleArray(
-            validOthers.filter((o) => o.category !== it.category && o.isSentence === it.isSentence)
-          );
-          const fallbackOthers = shuffleArray(
-            validOthers.filter((o) => o.isSentence !== it.isSentence)
-          );
-
-          const distractors = [];
-          const usedMeanings = new Set([it.arabic]);
-          for (const candidate of [...sameCategorySameType, ...sameTypeOtherCat, ...fallbackOthers]) {
-            if (distractors.length >= 3) break;
-            if (!usedMeanings.has(candidate.arabic)) {
-              usedMeanings.add(candidate.arabic);
-              distractors.push(candidate);
-            }
-          }
+          const distractors = pickSafeDistractors(it, 3, true);
 
           if (distractors.length >= 3) {
             const optionItemsByArabic = { [it.arabic]: it };
@@ -1372,46 +1593,21 @@
           const makeTrue = Math.random() < 0.5;
           let proposed = it.arabic;
           let proposedItem = null;
+          let correctionOptions = [];
+          const optionItemsByArabic = { [it.arabic]: it };
+
           if (!makeTrue) {
-            const others = shuffleArray(
-              deckItems.filter(
-                (o) =>
-                  o.index_ !== it.index_ &&
-                  o.arabic &&
-                  o.arabic !== '—' &&
-                  o.arabic !== it.arabic &&
-                  o.isSentence === it.isSentence
-              )
-            );
-            const fallback = shuffleArray(
-              deckItems.filter(
-                (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
-              )
-            );
-            const picked = others[0] || fallback[0];
+            const safeFalseList = pickSafeDistractors(it, 1, false);
+            const picked = safeFalseList[0];
             if (!picked) continue;
             proposed = picked.arabic;
             proposedItem = picked;
-          }
-          let correctionOptions = [];
-          const optionItemsByArabic = { [it.arabic]: it };
-          if (!makeTrue) {
-            const validOthers = deckItems.filter(
-              (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
-            );
-            const sameType = shuffleArray(validOthers.filter((o) => o.isSentence === it.isSentence));
-            const otherType = shuffleArray(validOthers.filter((o) => o.isSentence !== it.isSentence));
-            const distractors = [];
-            const used = new Set([it.arabic]);
-            for (const c of [...sameType, ...otherType]) {
-              if (distractors.length >= 3) break;
-              if (!used.has(c.arabic)) {
-                used.add(c.arabic);
-                distractors.push(c.arabic);
-                optionItemsByArabic[c.arabic] = c;
-              }
+
+            const corrDistractors = pickSafeDistractors(it, 3, false);
+            for (const c of corrDistractors) {
+              optionItemsByArabic[c.arabic] = c;
             }
-            correctionOptions = shuffleArray([it.arabic, ...distractors]);
+            correctionOptions = shuffleArray([it.arabic, ...corrDistractors.map((c) => c.arabic)]);
           }
           candidates.push({
             id: `tf-${it.index_}-${quizSeed}`,
@@ -1435,18 +1631,20 @@
         const missingPool = pool.filter(
           (it) => it.isSentence && it.german.split(/\s+/).length >= 3 && !it.german.includes('...')
         );
-        const allGermanWords = Array.from(
-          new Set(
-            deckItems
-              .flatMap((x) =>
-                String(x.german || '')
-                  .replace(/[؟?!.,]/g, '')
-                  .split(/\s+/)
-              )
-              .map((w) => w.trim())
-              .filter((w) => w.length >= 2)
-          )
-        );
+        // Case-insensitive deduplicated word bank so e.g. "Der" and "der" never appear together
+        const uniqueWordsByLower = new Map();
+        for (const x of deckItems) {
+          const parts = String(x.german || '')
+            .replace(/[؟?!.,]/g, '')
+            .split(/\s+/)
+            .map((w) => w.trim())
+            .filter((w) => w.length >= 2);
+          for (const w of parts) {
+            const low = w.toLowerCase();
+            if (!uniqueWordsByLower.has(low)) uniqueWordsByLower.set(low, w);
+          }
+        }
+        const allGermanWords = Array.from(uniqueWordsByLower.values());
         const wordLookup = new Map();
         for (const x of deckItems) {
           if (!x.german || !x.arabic || x.arabic === '—') continue;
@@ -1467,9 +1665,26 @@
             .map((w, idx) => (idx === chosen.idx ? '_____' : w))
             .join(' ');
 
-          const distractors = shuffleArray(
-            allGermanWords.filter((w) => w.toLowerCase() !== correctWord.toLowerCase())
-          ).slice(0, 3);
+          const targetWordItem = wordLookup.get(correctWord.trim().toLowerCase()) || null;
+          const targetWordForbidden = targetWordItem ? sem.getTargetForbidden(targetWordItem) : null;
+          const usedWordLowers = new Set([correctWord.toLowerCase()]);
+          const usedWordAr = new Set(targetWordForbidden ? targetWordForbidden.arTokens : []);
+          const usedWordEn = new Set(targetWordForbidden ? targetWordForbidden.enTokens : []);
+          const usedWordDe = new Set(
+            targetWordForbidden && targetWordForbidden.deKey ? [targetWordForbidden.deKey] : [normalizeGermanKey(correctWord)]
+          );
+
+          const distractors = [];
+          for (const w of shuffleArray(allGermanWords)) {
+            if (distractors.length >= 3) break;
+            const low = w.toLowerCase();
+            if (usedWordLowers.has(low)) continue;
+            const candItem = wordLookup.get(low);
+            if (candItem && sem.conflictsWithUsed(candItem, usedWordDe, usedWordAr, usedWordEn)) continue;
+            usedWordLowers.add(low);
+            if (candItem) sem.markUsed(candItem, usedWordDe, usedWordAr, usedWordEn);
+            distractors.push(w);
+          }
 
           if (distractors.length >= 3) {
             const opts = shuffleArray([correctWord, ...distractors]);
@@ -1497,28 +1712,7 @@
       if (wantsType('listening')) {
         const listeningPool = pool.filter((it) => it.german && it.arabic && it.arabic !== '—');
         for (const it of listeningPool) {
-          const validOthers = deckItems.filter(
-            (o) => o.index_ !== it.index_ && o.arabic && o.arabic !== '—' && o.arabic !== it.arabic
-          );
-          const sameCategorySameType = shuffleArray(
-            validOthers.filter((o) => o.category === it.category && o.isSentence === it.isSentence)
-          );
-          const sameTypeOtherCat = shuffleArray(
-            validOthers.filter((o) => o.category !== it.category && o.isSentence === it.isSentence)
-          );
-          const fallbackOthers = shuffleArray(
-            validOthers.filter((o) => o.isSentence !== it.isSentence)
-          );
-
-          const distractors = [];
-          const usedMeanings = new Set([it.arabic]);
-          for (const candidate of [...sameCategorySameType, ...sameTypeOtherCat, ...fallbackOthers]) {
-            if (distractors.length >= 3) break;
-            if (!usedMeanings.has(candidate.arabic)) {
-              usedMeanings.add(candidate.arabic);
-              distractors.push(candidate);
-            }
-          }
+          const distractors = pickSafeDistractors(it, 3, true);
 
           if (distractors.length >= 3) {
             const optionItemsByArabic = { [it.arabic]: it };
@@ -1867,7 +2061,29 @@
       if (!currentQuestion || selectedAnswer !== null) return;
       if (!writingInput.trim()) return;
       navigatingHistoryRef.current = false;
-      const evalRes = evaluateGermanWriting(writingInput, currentQuestion.item);
+      let evalRes = evaluateGermanWriting(writingInput, currentQuestion.item);
+      // Fair synonym acceptance: if another sheet entry has the exact same normalized Arabic meaning
+      // (e.g. Ciao / Tschau both = "تشاو / إلى اللقاء"), accept it as correct too!
+      if (!evalRes.isCorrect && currentQuestion.item && currentQuestion.item.arabic) {
+        const targetArNorm = normalizeArabicChunk(currentQuestion.item.arabic);
+        if (targetArNorm) {
+          for (const alt of items) {
+            if (alt.index_ === currentQuestion.item.index_ || !alt.arabic) continue;
+            if (normalizeArabicChunk(alt.arabic) === targetArNorm) {
+              const altEval = evaluateGermanWriting(writingInput, alt);
+              if (altEval.isCorrect) {
+                evalRes = {
+                  ...altEval,
+                  note:
+                    altEval.note ||
+                    `إجابة صحيحة! (مرادف صحيح ومعتمد، والبطاقة الحالية تعرض أيضاً: ${evalRes.expected})`,
+                };
+                break;
+              }
+            }
+          }
+        }
+      }
       setWritingResult(evalRes);
       setSelectedAnswer(writingInput.trim());
       recordQuizMistakeOutcome(currentQuestion, evalRes.isCorrect);

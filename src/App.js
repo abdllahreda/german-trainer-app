@@ -802,6 +802,11 @@
     );
     const trInputRef = useRef(null);
     const [editingItem, setEditingItem] = useState(null);
+    const [formTargetLesson, setFormTargetLesson] = useState('');
+    const [formNewLessonName, setFormNewLessonName] = useState('');
+    const [showSheetExtraFields, setShowSheetExtraFields] = useState(false);
+    const [formAutoFillState, setFormAutoFillState] = useState('idle'); // 'idle' | 'loading' | 'verified' | 'rules'
+    const autoFillSeqRef = useRef(0);
 
     // YouTube Video Study Studio state
     const [activeVideoId, setActiveVideoId] = useState(() =>
@@ -959,7 +964,7 @@
     const rawRows = vocabRange && Array.isArray(vocabRange.data) ? vocabRange.data : [];
 
     // Dynamic header detection
-    const { colMap, items, lessons } = useMemo(() => {
+    const { colMap, items, lessons, categories } = useMemo(() => {
       const headerRowObj =
         rawRows.find(
           (r) =>
@@ -1029,10 +1034,19 @@
         });
       }
 
+      const catCounts = new Map();
+      for (const pi of parsedItems) {
+        if (pi.category) catCounts.set(pi.category, (catCounts.get(pi.category) || 0) + 1);
+      }
+      const allCats = Array.from(catCounts.entries())
+        .map(([name, total]) => ({ name, total }))
+        .sort((a, b) => b.total - a.total);
+
       return {
         colMap: map,
         items: parsedItems,
         lessons: Array.from(lessonSet),
+        categories: allCats,
       };
     }, [rawRows]);
 
@@ -2007,8 +2021,99 @@
       setTimeout(() => setToastMsg(null), 3000);
     };
 
+    const detectCurrentStudyLesson = () => {
+      if (activeTab === 'summary' && selectedLesson.length === 1) return selectedLesson[0];
+      if (activeTab === 'quiz' && quizLessonFilter.length === 1) return quizLessonFilter[0];
+      if (
+        activeTab === 'quiz' &&
+        currentQuestion &&
+        currentQuestion.item &&
+        currentQuestion.item.lesson &&
+        lessons.includes(currentQuestion.item.lesson)
+      ) {
+        return currentQuestion.item.lesson;
+      }
+      if (activeTab === 'videos' && activeVideo && window.VideoStudio) {
+        const linked = window.VideoStudio.getVideoLinkedLessons(activeVideo);
+        if (linked.length > 0) {
+          const ordered = lessons.filter((l) => linked.includes(l));
+          if (ordered.length > 0) return ordered[ordered.length - 1];
+        }
+      }
+      if (activeTab === 'mistakes' && mistakeLessonFilter !== 'الكل' && lessons.includes(mistakeLessonFilter)) {
+        return mistakeLessonFilter;
+      }
+      return lessons.length > 0 ? lessons[lessons.length - 1] : '';
+    };
+
+    const runAuthoritativeAutoFill = async ({ german, arabic, english }) => {
+      if (!window.GermanAutoFill || !String(german || '').trim()) return;
+      const seq = ++autoFillSeqRef.current;
+      const catNames = categories.map((c) => c.name);
+
+      // Step 1 (0ms): Instant local fill so inputs are never blank while verifying
+      const instant = window.GermanAutoFill.buildAutoFilledEntry({
+        german,
+        arabic,
+        english,
+        existingCategories: catNames,
+      });
+      setFormState((prev) => ({
+        ...prev,
+        german: instant.german,
+        article: instant.article,
+        ipa: instant.ipa,
+        category: instant.category || prev.category,
+        notes: prev.notes || instant.notes || '',
+      }));
+
+      // Step 2 (~150ms): 100% authoritative German Wiktionary lookup (der/die/das + official IPA + plural)
+      if (typeof window.GermanAutoFill.buildAuthoritativeEntry === 'function') {
+        setFormAutoFillState('loading');
+        try {
+          const auth = await window.GermanAutoFill.buildAuthoritativeEntry({
+            german: instant.german,
+            arabic,
+            english,
+            existingCategories: catNames,
+          });
+          if (seq !== autoFillSeqRef.current) return;
+          if (auth && auth.verified) {
+            setFormState((prev) => ({
+              ...prev,
+              german: auth.german,
+              article: auth.article,
+              ipa: auth.ipa,
+              category: auth.category || prev.category,
+              notes: prev.notes || auth.notes || '',
+            }));
+            setFormAutoFillState('verified');
+            return;
+          }
+        } catch (e) {}
+      }
+      if (seq === autoFillSeqRef.current) {
+        setFormAutoFillState('rules');
+      }
+    };
+
+    const handleAutoFillFormFromGerman = (rawGermanOverride = null) => {
+      const g = rawGermanOverride !== null ? rawGermanOverride : formState.german;
+      if (!String(g || '').trim()) return;
+      runAuthoritativeAutoFill({
+        german: g,
+        arabic: formState.arabic,
+        english: formState.english,
+      });
+    };
+
     const openAddDrawer = () => {
+      autoFillSeqRef.current += 1;
       setEditingItem(null);
+      setFormTargetLesson(detectCurrentStudyLesson());
+      setFormNewLessonName('');
+      setShowSheetExtraFields(false);
+      setFormAutoFillState('idle');
       setFormState({
         category: selectedCategory.length === 1 ? selectedCategory[0] : 'مفردات عامة',
         german: '',
@@ -2024,21 +2129,14 @@
     };
 
     const openAddDrawerPrefilled = ({ german = '', arabic = '', english = '' }) => {
-      let cleanDe = String(german || '').trim();
-      let detectedArt = '—';
-      const artMatch = cleanDe.match(/^(der|die|das)\s+(.+)$/i);
-      if (artMatch) {
-        const a = artMatch[1].toLowerCase();
-        cleanDe = artMatch[2].trim();
-        detectedArt = a === 'der' ? 'der (مذكر)' : a === 'die' ? 'die (مؤنث)' : 'das (محايد)';
-      } else if (cleanDe.split(/\s+/).length >= 3) {
-        detectedArt = 'جملة / تعبير';
-      }
       setEditingItem(null);
+      setFormTargetLesson(detectCurrentStudyLesson());
+      setFormNewLessonName('');
+      setShowSheetExtraFields(false);
       setFormState({
         category: selectedCategory.length === 1 ? selectedCategory[0] : 'مفردات عامة',
-        german: cleanDe,
-        article: detectedArt,
+        german: String(german || '').trim(),
+        article: '—',
         ipa: '',
         arabic: String(arabic || '').trim(),
         english: String(english || '').trim(),
@@ -2048,6 +2146,7 @@
       });
       setTranslatorOpen(false);
       setDrawerOpen(true);
+      runAuthoritativeAutoFill({ german, arabic, english });
     };
 
     // YouTube Video Study Studio helpers
@@ -2696,6 +2795,7 @@
           alternates: res.alternates || [],
           provider: res.provider,
           providerCode: res.providerCode,
+          wikiInfo: null,
         };
         setTrResult(fullResult);
         const nextHist = window.AppTranslator.addToHistory({
@@ -2706,6 +2806,26 @@
           translated2: res.translated2 || '',
         });
         setTrHistory(nextHist);
+
+        // Enrich single German word asynchronously with authoritative Wiktionary article + IPA + plural
+        const germanCandidate =
+          effFrom === 'de' ? rawText : effTo === 'de' ? res.translated : to2 === 'de' ? res.translated2 : '';
+        if (
+          germanCandidate &&
+          window.GermanAutoFill &&
+          typeof window.GermanAutoFill.lookupAuthoritativeGerman === 'function'
+        ) {
+          window.GermanAutoFill.lookupAuthoritativeGerman(germanCandidate)
+            .then((wiki) => {
+              if (!wiki) return;
+              setTrResult((prev) =>
+                prev && prev.query === rawText && prev.translated === res.translated
+                  ? { ...prev, wikiInfo: wiki }
+                  : prev
+              );
+            })
+            .catch(() => {});
+        }
       } catch (err) {
         setTrError((err && err.message) || 'تعذر الاتصال بخدمة الترجمة حالياً');
       } finally {
@@ -2714,7 +2834,10 @@
     };
 
     const openEditDrawer = (it) => {
+      autoFillSeqRef.current += 1;
       setEditingItem(it);
+      setFormAutoFillState('idle');
+      setShowSheetExtraFields(Boolean(it.sheetPron || it.sheetMeaning));
       setFormState({
         category: it.category,
         german: it.german,
@@ -2746,10 +2869,19 @@
 
       if (editingItem) {
         updateItem(vocabRangeIndex, editingItem.index_, rowArr);
-        showToast('تم تحديث البطاقة بنجاح وحفظها محلياً');
+        showToast('تم تحديث البطاقة بنجاح');
       } else {
-        insertItem(vocabRangeIndex, undefined, rowArr);
-        showToast('تمت إضافة الكلمة الجديدة وحفظها محلياً');
+        const isCreatingNew = formTargetLesson === '__NEW__';
+        const resolvedLesson = isCreatingNew ? formNewLessonName.trim() : formTargetLesson;
+        insertItem(vocabRangeIndex, undefined, rowArr, {
+          targetLesson: resolvedLesson,
+          createNewLesson: isCreatingNew && Boolean(resolvedLesson),
+        });
+        showToast(
+          resolvedLesson
+            ? `تمت إضافة "${formState.german.trim()}" إلى ${cleanLesson(resolvedLesson)} ✓`
+            : `تمت إضافة "${formState.german.trim()}" إلى قاموسك ✓`
+        );
       }
       setDrawerOpen(false);
     };
@@ -8881,7 +9013,9 @@
 
           <!-- Slide-Over Inspector / CRUD Drawer -->
           ${drawerOpen &&
-          html`
+          (() => {
+            const currentDetectedLesson = detectCurrentStudyLesson();
+            return html`
             <div
               className="fixed inset-0 z-50 bg-black/30 flex justify-end"
               onClick=${() => setDrawerOpen(false)}
@@ -8889,32 +9023,150 @@
               <div
                 role="dialog"
                 aria-modal="true"
+                data-canvas-id="add-word-drawer"
                 onClick=${(e) => e.stopPropagation()}
-                className="w-full max-w-md bg-white h-full shadow-2xl p-6 overflow-y-auto flex flex-col justify-between"
+                className="w-full max-w-md bg-white h-full shadow-2xl p-5 sm:p-6 overflow-y-auto flex flex-col justify-between"
               >
-                <form onSubmit=${handleSaveItem} className="space-y-4">
+                <form onSubmit=${handleSaveItem} className="space-y-3.5">
                   <div className="flex items-center justify-between pb-3 border-b border-black/[0.08]">
-                    <h3 className="text-lg font-bold">
-                      ${editingItem ? 'تعديل المفردة / الجملة' : 'إضافة كلمة أو جملة جديدة'}
-                    </h3>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-bold">
+                        ${editingItem ? 'تعديل المفردة / الجملة' : 'إضافة كلمة لقاموسك'}
+                      </h3>
+                      ${!editingItem && formAutoFillState === 'loading' &&
+                      html`
+                        <span
+                          data-canvas-id="autofill-badge"
+                          style=${{ color: THEME.primary }}
+                          className="text-[11px] font-bold flex items-center gap-1 mt-0.5"
+                        >
+                          <${RefreshCw} className="w-3 h-3 animate-spin" />
+                          <span>جاري التحقق الموثّق من الأداة والنطق (Wiktionary)...</span>
+                        </span>
+                      `}
+                      ${!editingItem && formAutoFillState === 'verified' &&
+                      html`
+                        <span
+                          data-canvas-id="autofill-badge"
+                          className="text-[11px] font-bold text-emerald-700 flex items-center gap-1 mt-0.5"
+                        >
+                          <${CheckCircle2} className="w-3.5 h-3.5 shrink-0" />
+                          <span>موثّق من القاموس الألماني (Wiktionary) ✓</span>
+                        </span>
+                      `}
+                      ${!editingItem && formAutoFillState === 'rules' &&
+                      html`
+                        <span
+                          data-canvas-id="autofill-badge"
+                          style=${{ color: THEME.primary }}
+                          className="text-[11px] font-bold flex items-center gap-1 mt-0.5"
+                        >
+                          <${Sparkles} className="w-3 h-3" />
+                          <span>تمت التعبئة التلقائية — راجع واضغط حفظ</span>
+                        </span>
+                      `}
+                    </div>
                     <button
                       type="button"
                       onClick=${() => setDrawerOpen(false)}
-                      className="p-1.5 rounded-lg hover:bg-slate-100"
+                      className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"
                     >
                       <${X} className="w-5 h-5" />
                     </button>
                   </div>
 
+                  <!-- Target Lesson Selector (Choose current studying lesson, any lesson, or new lesson!) -->
+                  ${!editingItem &&
+                  html`
+                    <div
+                      style=${{ backgroundColor: THEME.lane }}
+                      className="p-3 rounded-2xl space-y-2"
+                    >
+                      <label className="block text-xs font-bold" style=${{ color: THEME.primary }}>
+                        تُضاف في أي درس؟
+                      </label>
+                      <select
+                        data-canvas-id="add-word-lesson-select"
+                        value=${formTargetLesson}
+                        onChange=${(e) => setFormTargetLesson(e.target.value)}
+                        style=${{ backgroundColor: THEME.card, color: THEME.fg }}
+                        className="w-full px-3 py-2 rounded-xl border border-black/[0.12] text-sm font-bold"
+                      >
+                        ${lessons.map((l) => {
+                          const isCurrent = l === currentDetectedLesson;
+                          return html`
+                            <option key=${l} value=${l}>
+                              ${cleanLesson(l)}${isCurrent ? ' (درسك الحالي)' : ''}
+                            </option>
+                          `;
+                        })}
+                        <option value="__NEW__">+ إنشاء درس جديد...</option>
+                      </select>
+
+                      ${formTargetLesson === '__NEW__' &&
+                      html`
+                        <input
+                          type="text"
+                          required
+                          data-canvas-id="add-word-new-lesson-input"
+                          value=${formNewLessonName}
+                          onChange=${(e) => setFormNewLessonName(e.target.value)}
+                          placeholder="اكتب اسم الدرس الجديد (مثلاً: الدرس 18 أو كلمات خارجية)"
+                          style=${{ backgroundColor: THEME.card }}
+                          className="w-full px-3 py-2 rounded-xl border border-teal-600 text-sm font-medium focus:outline-none"
+                        />
+                      `}
+                    </div>
+                  `}
+
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">الكلمة بالألمانية (Wort) *</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-slate-700">الكلمة بالألمانية (Wort) *</label>
+                      <div className="flex items-center gap-1">
+                        ${formState.german.trim() &&
+                        html`
+                          <button
+                            type="button"
+                            onClick=${() =>
+                              speakGerman(
+                                `${extractArticle(formState.article) ? `${extractArticle(formState.article)} ` : ''}${formState.german.trim()}`
+                              )
+                            }
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold hover:opacity-90"
+                            title="استماع للنطق"
+                          >
+                            <${Volume2} className="w-3 h-3" />
+                            <span>نطق</span>
+                          </button>
+                        `}
+                        <button
+                          type="button"
+                          data-canvas-id="add-word-autofill-btn"
+                          onClick=${() => handleAutoFillFormFromGerman()}
+                          disabled=${!formState.german.trim()}
+                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold hover:opacity-90 disabled:opacity-45"
+                          title="توليد الأداة والنطق الصوتي والتصنيف تلقائياً من الكلمة الألمانية"
+                        >
+                          <${Sparkles} className="w-3 h-3" />
+                          <span>تعبئة تلقائية</span>
+                        </button>
+                      </div>
+                    </div>
                     <input
                       type="text"
                       required
                       dir="ltr"
+                      data-canvas-id="add-word-german-input"
                       value=${formState.german}
                       onChange=${(e) => setFormState({ ...formState, german: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                      onBlur=${() => {
+                        if (!editingItem && formState.german.trim() && !formState.ipa.trim()) {
+                          handleAutoFillFormFromGerman(formState.german);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm font-bold"
                     />
                   </div>
 
@@ -8924,6 +9176,7 @@
                       <input
                         type="text"
                         required
+                        data-canvas-id="add-word-arabic-input"
                         value=${formState.arabic}
                         onChange=${(e) => setFormState({ ...formState, arabic: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
@@ -8934,6 +9187,7 @@
                       <input
                         type="text"
                         dir="ltr"
+                        data-canvas-id="add-word-english-input"
                         placeholder="e.g. apple"
                         value=${formState.english}
                         onChange=${(e) => setFormState({ ...formState, english: e.target.value })}
@@ -8947,19 +9201,50 @@
                       <label className="block text-xs font-bold text-slate-700">أداة التعريف والنوع</label>
                       <input
                         type="text"
+                        data-canvas-id="add-word-article-input"
                         value=${formState.article}
                         onChange=${(e) => setFormState({ ...formState, article: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
                       />
+                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                        ${[
+                          { label: 'der', val: 'der (مذكر)' },
+                          { label: 'die', val: 'die (مؤنث)' },
+                          { label: 'das', val: 'das (محايد)' },
+                          { label: 'فعل', val: 'فعل' },
+                          { label: 'جملة', val: 'جملة / تعبير' },
+                        ].map(
+                          (a) => html`
+                            <button
+                              key=${a.label}
+                              type="button"
+                              onClick=${() => setFormState({ ...formState, article: a.val })}
+                              style=${
+                                formState.article === a.val
+                                  ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                  : { backgroundColor: THEME.lane, color: THEME.fg }
+                              }
+                              className="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
+                            >
+                              ${a.label}
+                            </button>
+                          `
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-1">
                       <label className="block text-xs font-bold text-slate-700">التصنيف / القاعدة</label>
                       <input
                         type="text"
+                        list="vocab-categories-datalist"
+                        data-canvas-id="add-word-category-input"
                         value=${formState.category}
                         onChange=${(e) => setFormState({ ...formState, category: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
                       />
+                      <datalist id="vocab-categories-datalist">
+                        ${categories.map((c) => html`<option key=${c.name} value=${c.name} />`)}
+                      </datalist>
                     </div>
                   </div>
 
@@ -8968,44 +9253,61 @@
                     <input
                       type="text"
                       dir="rtl"
+                      data-canvas-id="add-word-ipa-input"
                       value=${formState.ipa}
                       onChange=${(e) => setFormState({ ...formState, ipa: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm font-mono"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">النطق في الورقة</label>
-                      <input
-                        type="text"
-                        value=${formState.sheetPron}
-                        onChange=${(e) => setFormState({ ...formState, sheetPron: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">المعنى في الورقة</label>
-                      <input
-                        type="text"
-                        value=${formState.sheetMeaning}
-                        onChange=${(e) => setFormState({ ...formState, sheetMeaning: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
-                      />
-                    </div>
-                  </div>
-
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">ملاحظات وتصويبات</label>
+                    <label className="block text-xs font-bold text-slate-700">ملاحظات (اختياري)</label>
                     <textarea
-                      rows=${3}
+                      rows=${2}
                       value=${formState.notes}
                       onChange=${(e) => setFormState({ ...formState, notes: e.target.value })}
+                      placeholder="ملحوظة قصيرة أو مثال..."
                       className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
                     />
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-4 border-t border-black/[0.08]">
+                  <!-- Optional Paper-Notebook Fields (Collapsed by default so Translator additions stay super clean!) -->
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      data-canvas-id="add-word-toggle-sheet-fields"
+                      onClick=${() => setShowSheetExtraFields((s) => !s)}
+                      className="text-xs font-semibold text-slate-500 hover:text-teal-700 flex items-center gap-1 bg-transparent border-0 p-0 shadow-none"
+                    >
+                      <span>${showSheetExtraFields ? 'إخفاء حقول الورقة ▲' : 'حقول الورقة (النطق/المعنى في الورقة — اختياري) ▼'}</span>
+                    </button>
+
+                    ${showSheetExtraFields &&
+                    html`
+                      <div className="grid grid-cols-2 gap-3 mt-2.5 pt-2.5 border-t border-black/[0.06]">
+                        <div className="space-y-1">
+                          <label className="block text-xs font-bold text-slate-600">النطق في الورقة</label>
+                          <input
+                            type="text"
+                            value=${formState.sheetPron}
+                            onChange=${(e) => setFormState({ ...formState, sheetPron: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="block text-xs font-bold text-slate-600">المعنى في الورقة</label>
+                          <input
+                            type="text"
+                            value=${formState.sheetMeaning}
+                            onChange=${(e) => setFormState({ ...formState, sheetMeaning: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
+                          />
+                        </div>
+                      </div>
+                    `}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-black/[0.08]">
                     <button
                       type="button"
                       onClick=${() => setDrawerOpen(false)}
@@ -9015,16 +9317,18 @@
                     </button>
                     <button
                       type="submit"
+                      data-canvas-id="add-word-submit-btn"
                       style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                       className="px-5 py-2 rounded-xl text-sm font-bold shadow-sm"
                     >
-                      حفظ التغييرات
+                      ${editingItem ? 'حفظ التغييرات' : 'حفظ الكلمة'}
                     </button>
                   </div>
                 </form>
               </div>
             </div>
-          `}
+          `;
+          })()}
 
           <!-- Data Management / Sync & Backup Modal -->
           ${dataModalOpen &&
@@ -9221,7 +9525,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.29'})</span>
+                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.30'})</span>
                   </button>
 
                   <button
@@ -9545,7 +9849,12 @@
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
-                                onClick=${() => speakGerman(resolvedDe, 0.92)}
+                                onClick=${() => {
+                                  const w = trResult.wikiInfo;
+                                  const speakText =
+                                    w && w.articleKey ? `${w.articleKey} ${w.german}` : resolvedDe;
+                                  speakGerman(speakText, 0.92);
+                                }}
                                 style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                 className="p-2 rounded-xl border border-black/[0.08] hover:opacity-90"
                                 title="استماع للنطق بالألمانية"
@@ -9554,7 +9863,12 @@
                               </button>
                               <button
                                 type="button"
-                                onClick=${() => speakGerman(resolvedDe, 0.62)}
+                                onClick=${() => {
+                                  const w = trResult.wikiInfo;
+                                  const speakText =
+                                    w && w.articleKey ? `${w.articleKey} ${w.german}` : resolvedDe;
+                                  speakGerman(speakText, 0.62);
+                                }}
                                 style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                 className="px-2 py-2 rounded-xl border border-black/[0.08] text-xs font-bold hover:opacity-90"
                                 title="استماع بطيء"
@@ -9564,6 +9878,56 @@
                             </div>
                           `}
                         </div>
+
+                        <!-- Authoritative German Dictionary Strip (Verified Article + Official IPA + Plural from Wiktionary) -->
+                        ${trResult.wikiInfo &&
+                        (() => {
+                          const w = trResult.wikiInfo;
+                          const artSt = w.articleKey ? getArticleStyle(w.articleKey, isDark) : null;
+                          return html`
+                            <div
+                              data-canvas-id="translator-wiki-card"
+                              style=${{ backgroundColor: THEME.card }}
+                              className="px-3 py-2 rounded-xl border border-black/[0.07] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div dir="ltr" className="flex items-center gap-1.5 flex-wrap">
+                                  ${artSt
+                                    ? html`
+                                        <span
+                                          style=${{ backgroundColor: artSt.bg, color: artSt.fg }}
+                                          className="px-2 py-0.5 rounded-md text-xs font-mono font-bold"
+                                        >
+                                          ${w.articleKey}
+                                        </span>
+                                      `
+                                    : html`
+                                        <span
+                                          style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                          className="px-2 py-0.5 rounded-md text-[11px] font-bold"
+                                        >
+                                          ${w.article}
+                                        </span>
+                                      `}
+                                  <span className="text-sm font-bold">${w.german}</span>
+                                  ${w.officialIpa &&
+                                  html`
+                                    <span className="text-xs font-mono text-slate-500">[${w.officialIpa}]</span>
+                                  `}
+                                </div>
+                                <span className="text-[10px] font-bold text-emerald-700 shrink-0">
+                                  Wiktionary ✓
+                                </span>
+                              </div>
+                              ${w.plural &&
+                              html`
+                                <div className="text-[11px] text-slate-600 font-medium">
+                                  الجمع: <span dir="ltr" className="font-bold">die ${w.plural}</span>
+                                </div>
+                              `}
+                            </div>
+                          `;
+                        })()}
 
                         <!-- Secondary Language Translation (Dual EN/AR/DE Bonus) -->
                         ${trResult.translated2 &&
@@ -10200,20 +10564,72 @@
       }
     };
 
-    const insertItem = (rangeIndex, _afterIndex, rowArr) => {
+    const insertRowIntoVocabSheetData = (rows, rowArr, opts = {}, localOnly = false) => {
+      const targetLesson = String((opts && opts.targetLesson) || '').trim();
+      const createNewLesson = Boolean(opts && opts.createNewLesson);
+      const list = Array.isArray(rows) ? [...rows] : [];
+
+      if (targetLesson && createNewLesson) {
+        const dividerArr = [targetLesson];
+        list.push({ index_: list.length, row: dividerArr, ...(localOnly ? { _localOnly: true } : {}) });
+        list.push({ index_: list.length, row: [...rowArr], ...(localOnly ? { _localOnly: true } : {}) });
+        return list.map((r, i) => ({ ...r, index_: i }));
+      }
+
+      if (targetLesson) {
+        let inLesson = false;
+        let insertPos = -1;
+        for (let i = 1; i < list.length; i++) {
+          const row = Array.isArray(list[i].row) ? list[i].row : [];
+          const c0 = String(row[0] ?? '').trim();
+          const c1 = String(row[1] ?? '').trim();
+          const nonEmpty = row.filter((x) => String(x ?? '').trim() !== '').length;
+          const isDivider = Boolean(c0 && !c1 && nonEmpty === 1);
+          if (!inLesson) {
+            if (isDivider && c0 === targetLesson) {
+              inLesson = true;
+              insertPos = i + 1;
+            }
+          } else {
+            if (isDivider) break;
+            if (nonEmpty > 0) insertPos = i + 1;
+          }
+        }
+        if (insertPos >= 1 && insertPos <= list.length) {
+          list.splice(insertPos, 0, {
+            index_: insertPos,
+            row: [...rowArr],
+            ...(localOnly ? { _localOnly: true } : {}),
+          });
+          return list.map((r, i) => ({ ...r, index_: i }));
+        }
+      }
+
+      const maxIdx = list.reduce((m, r) => (r.index_ > m ? r.index_ : m), -1);
+      list.push({ index_: maxIdx + 1, row: [...rowArr], ...(localOnly ? { _localOnly: true } : {}) });
+      return list;
+    };
+
+    const insertItem = (rangeIndex, _afterIndex, rowArr, opts = {}) => {
+      const targetLesson = String((opts && opts.targetLesson) || '').trim();
+      const createNewLesson = Boolean(opts && opts.createNewLesson);
+
       if (rangeIndex === 1 && cloudPinRef.current) {
         updateDataset((prev) =>
           prev.map((sheet) => {
             if (sheet.index_ !== rangeIndex) return sheet;
-            const maxIdx = sheet.data.reduce((m, r) => (r.index_ > m ? r.index_ : m), -1);
             return {
               ...sheet,
-              data: [...sheet.data, { index_: maxIdx + 1, row: [...rowArr] }],
+              data: insertRowIntoVocabSheetData(sheet.data, rowArr, opts, false),
             };
           })
         );
         setCloudSaving(true);
-        window.SheetSync.postCloudAction('add_vocab', { row: rowArr }, cloudPinRef.current)
+        window.SheetSync.postCloudAction(
+          'add_vocab',
+          { row: rowArr, targetLesson, createNewLesson },
+          cloudPinRef.current
+        )
           .then(() => flashShellToast('تمت إضافة الكلمة في Google Sheet مباشرة ✓'))
           .catch(() => {
             const prevLocals = window.AppStorage.loadLocalAdditions();
@@ -10230,10 +10646,9 @@
       updateDataset((prev) =>
         prev.map((sheet) => {
           if (sheet.index_ !== rangeIndex) return sheet;
-          const maxIdx = sheet.data.reduce((m, r) => (r.index_ > m ? r.index_ : m), -1);
           return {
             ...sheet,
-            data: [...sheet.data, { index_: maxIdx + 1, row: [...rowArr], _localOnly: true }],
+            data: insertRowIntoVocabSheetData(sheet.data, rowArr, opts, true),
           };
         })
       );

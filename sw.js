@@ -1,24 +1,25 @@
-const CACHE_NAME = 'german-trainer-v34';
+const CACHE_NAME = 'german-trainer-v35';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=34',
+  './styles.css?v=35',
   './manifest.webmanifest',
   './vendor/react.min.js',
   './vendor/react-dom.min.js',
   './vendor/htm.min.js',
   './vendor/tailwind.min.js',
-  './data/initialData.js?v=34',
-  './src/icons.js?v=34',
-  './src/storage.js?v=34',
-  './src/sheetSync.js?v=34',
-  './src/mistakeBank.js?v=34',
-  './src/progressTracker.js?v=34',
-  './src/verbConjugator.js?v=34',
-  './src/translator.js?v=34',
-  './src/videoStudio.js?v=34',
-  './src/useStickyHeader.js?v=34',
-  './src/App.js?v=34',
+  './data/initialData.js?v=35',
+  './src/icons.js?v=35',
+  './src/storage.js?v=35',
+  './src/sheetSync.js?v=35',
+  './src/mistakeBank.js?v=35',
+  './src/progressTracker.js?v=35',
+  './src/verbConjugator.js?v=35',
+  './src/translator.js?v=35',
+  './src/germanAutoFill.js?v=35',
+  './src/videoStudio.js?v=35',
+  './src/useStickyHeader.js?v=35',
+  './src/App.js?v=35',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -60,7 +61,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('cdninstagram.com') ||
     url.hostname.includes('facebook.com') ||
     url.hostname.includes('fbcdn.net') ||
-    url.hostname.includes('tiktok.com')
+    url.hostname.includes('tiktok.com') ||
+    url.hostname.includes('wiktionary.org')
   ) {
     return;
   }

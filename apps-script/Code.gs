@@ -568,10 +568,55 @@ function doPost(e) {
       const sh = ss.getSheetByName(SHEET_NAMES.VOCAB);
       if (!sh) return jsonResponse({ ok: false, error: 'VOCAB_SHEET_NOT_FOUND' });
       const rowArr = Array.isArray(body.row) ? body.row : [];
-      const colCount = Math.max(sh.getLastColumn(), rowArr.length, 8);
+      const colCount = Math.max(sh.getLastColumn(), rowArr.length, 9);
       const padded = Array.from({ length: colCount }, (_, i) =>
         rowArr[i] !== undefined && rowArr[i] !== null ? String(rowArr[i]) : ''
       );
+      const targetLesson = String(body.targetLesson || '').trim();
+      const createNewLesson = Boolean(body.createNewLesson);
+
+      // If user chose a specific existing lesson, insert right at the end of that lesson block!
+      if (targetLesson && !createNewLesson) {
+        const values = sh.getDataRange().getDisplayValues();
+        let lessonStartRow = -1;
+        let insertAfterRow = -1;
+        for (let i = 1; i < values.length; i++) {
+          const r = values[i];
+          const c0 = String(r[0] || '').trim();
+          const c1 = String(r[1] || '').trim();
+          const nonEmptyCount = r.filter((x) => String(x || '').trim() !== '').length;
+          const isDivider = Boolean(c0 && !c1 && nonEmptyCount === 1);
+          if (lessonStartRow === -1) {
+            if (isDivider && c0 === targetLesson) {
+              lessonStartRow = i + 1; // 1-based row number
+              insertAfterRow = i + 1;
+            }
+          } else {
+            if (isDivider) break;
+            if (nonEmptyCount > 0) insertAfterRow = i + 1;
+          }
+        }
+        if (insertAfterRow >= 2 && insertAfterRow < sh.getLastRow()) {
+          // Physically inserts a brand-new row and shifts all rows below downward (ZERO overwrite!)
+          sh.insertRowAfter(insertAfterRow);
+          const targetRange = sh.getRange(insertAfterRow + 1, 1, 1, padded.length);
+          targetRange.setValues([padded]);
+          targetRange.setFontWeight('normal').setBackground(null);
+          return jsonResponse({
+            ok: true,
+            action,
+            newIndex: insertAfterRow,
+            insertedRowNumber: insertAfterRow + 1,
+            serverTime: new Date().toISOString(),
+          });
+        }
+      }
+
+      if (targetLesson && createNewLesson) {
+        const dividerRow = Array.from({ length: colCount }, (_, i) => (i === 0 ? targetLesson : ''));
+        sh.appendRow(dividerRow);
+      }
+
       sh.appendRow(padded);
       return jsonResponse({
         ok: true,

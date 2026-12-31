@@ -4188,101 +4188,27 @@
             const greeting = getGermanTimeGreeting();
             return html`
             <main data-canvas-id="home-section" className="max-w-5xl mx-auto space-y-4 sm:space-y-5 py-1 sm:py-3">
-              <!-- Welcome + Compact Daily Status Strip -->
-              <div className="app-card bg-white rounded-2xl border p-4 sm:p-5 space-y-3.5">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div>
-                    <div className="flex items-center flex-wrap gap-2">
-                      <span
-                        dir="ltr"
-                        style=${{ color: THEME.primary }}
-                        className="text-xl sm:text-2xl font-extrabold tracking-tight"
-                      >
-                        ${greeting.german}
-                      </span>
-                      <button
-                        type="button"
-                        onClick=${() => speakGerman(greeting.german)}
-                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                        className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
-                        title="استمع للتحية بالألمانية"
-                      >
-                        <${Volume2} className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-500">
-                        — ماذا تريد أن تذاكر اليوم؟
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                      اختر القسم الذي يناسب هدفك الآن — جميع بياناتك متزامنة مع جوجل شيت.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick=${() => {
-                      setActiveTab('progress');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold self-start sm:self-auto whitespace-nowrap shrink-0"
-                  >
-                    <${BarChart3} className="w-4 h-4" />
-                    <span>التقدم والدروس الكامل</span>
-                    <${ChevronLeft} className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <!-- Compact 4-KPI Ribbon -->
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-500">سلسلة المذاكرة</div>
-                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: THEME.accent }}>
-                        ${analytics.dailyStreak} <span className="text-xs font-sans font-semibold text-slate-500">يوم</span>
-                      </div>
-                    </div>
-                    <${Flame} className="w-5 h-5 shrink-0" style=${{ color: THEME.accent }} />
-                  </div>
-
-                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-500">دقة الإجابات</div>
-                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: THEME.primary }}>
-                        ${analytics.overallAccuracy}%
-                      </div>
-                    </div>
-                    <${CheckCircle2} className="w-5 h-5 shrink-0" style=${{ color: THEME.primary }} />
-                  </div>
-
-                  <div style=${{ backgroundColor: THEME.lane }} className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-500">تغطية المنهج</div>
-                      <div className="text-base sm:text-lg font-bold font-mono text-slate-900">
-                        ${analytics.coveragePct}%
-                      </div>
-                    </div>
-                    <${BookOpen} className="w-5 h-5 shrink-0" style=${{ color: THEME.primary }} />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick=${() => {
-                      setActiveTab('mistakes');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    style=${{ backgroundColor: THEME.lane }}
-                    className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-right"
-                    title="فتح بنك الأخطاء"
-                  >
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-500">أخطاء للمراجعة</div>
-                      <div className="text-base sm:text-lg font-bold font-mono" style=${{ color: activeMistakes.length > 0 ? THEME.accent : THEME.primary }}>
-                        ${activeMistakes.length}
-                      </div>
-                    </div>
-                    <${Target} className="w-5 h-5 shrink-0" style=${{ color: activeMistakes.length > 0 ? THEME.accent : THEME.primary }} />
-                  </button>
-                </div>
+              <!-- Minimal Unboxed German Time Greeting -->
+              <div className="flex items-center flex-wrap gap-2 px-1 pt-0.5">
+                <span
+                  dir="ltr"
+                  style=${{ color: THEME.primary }}
+                  className="text-xl sm:text-2xl font-extrabold tracking-tight"
+                >
+                  ${greeting.german}
+                </span>
+                <button
+                  type="button"
+                  onClick=${() => speakGerman(greeting.german)}
+                  style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                  className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
+                  title="استمع للتحية بالألمانية"
+                >
+                  <${Volume2} className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-xs sm:text-sm font-semibold text-slate-500">
+                  — ماذا تريد أن تذاكر اليوم؟
+                </span>
               </div>
 
               <!-- 3 Main Pillar Hub Cards -->

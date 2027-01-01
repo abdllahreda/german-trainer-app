@@ -136,10 +136,11 @@
   }
 
   async function translateOnline({ text, from, to, to2 }) {
+    const T = (k) => (window.AppI18n ? window.AppI18n.t(k) : k);
     const cleaned = String(text || '').trim();
-    if (!cleaned) throw new Error('اكتب كلمة أو جملة أولاً للترجمة');
+    if (!cleaned) throw new Error(T('اكتب كلمة أو جملة أولاً للترجمة'));
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      throw new Error('أنت غير متصل بالإنترنت حالياً — يمكنك البحث في قاموسك الشخصي بالأسفل.');
+      throw new Error(T('أنت غير متصل بالإنترنت حالياً — يمكنك البحث في قاموسك الشخصي بالأسفل.'));
     }
 
     // Layer 2: Try Official Google Translate via user's Apps Script
@@ -159,7 +160,7 @@
     ]);
 
     if (!primary.text) {
-      throw new Error('تعذر الحصول على ترجمة حالياً — حاول مرة أخرى');
+      throw new Error(T('تعذر الحصول على ترجمة حالياً — حاول مرة أخرى'));
     }
 
     return {

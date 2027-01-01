@@ -537,10 +537,78 @@
     return pool.slice(0, 3);
   }
 
+  function getLocalizedKind(conj, langOverride) {
+    if (!conj) return '';
+    const lang = langOverride || (window.AppI18n ? window.AppI18n.getLang() : 'ar');
+    if (lang === 'ar') return conj.kind || '';
+    if (conj.isSeparable && conj.prefix && conj.baseVerb) {
+      return lang === 'de'
+        ? `Trennbares Verb (${conj.prefix}|${conj.baseVerb})`
+        : `Separable verb (${conj.prefix}|${conj.baseVerb})`;
+    }
+    return window.AppI18n ? window.AppI18n.t(conj.kind || '', null, lang) : conj.kind || '';
+  }
+
+  function getLocalizedRule(conj, langOverride) {
+    if (!conj) return '';
+    const lang = langOverride || (window.AppI18n ? window.AppI18n.getLang() : 'ar');
+    if (lang === 'ar') return conj.ruleAr || '';
+    const f = conj.forms || {};
+    const inf = conj.infinitive || '';
+
+    if (conj.isSeparable && conj.prefix && conj.baseVerb) {
+      return lang === 'de'
+        ? `Trennbares Verb (${conj.prefix}|${conj.baseVerb}): Das Grundverb (${conj.baseVerb}) wird konjugiert, die Vorsilbe „${conj.prefix}“ steht am Satzende.`
+        : `Separable verb (${conj.prefix}|${conj.baseVerb}): Conjugate the base verb (${conj.baseVerb}) and move the prefix "${conj.prefix}" to the end of the clause.`;
+    }
+    if (conj.kind === 'فعل منتظم') {
+      return lang === 'de'
+        ? 'Regelmäßiges Verb: „-en“ streichen und die Standardendungen (-e / -st / -t / -en / -t / -en) anhängen.'
+        : 'Regular verb: drop -en and add the standard endings (-e / -st / -t / -en / -t / -en).';
+    }
+    if (conj.kind === 'منتظم (+e)') {
+      return lang === 'de'
+        ? `E-Einschub: Der Stamm endet auf -t/-d oder eine Konsonantengruppe — vor -st und -t wird ein „e“ eingefügt (${f.du}, ${f.er}).`
+        : `E-insertion rule: The stem ends in -t/-d or a consonant cluster, so add "e" before -st and -t for easier pronunciation (${f.du}, ${f.er}).`;
+    }
+    if (conj.kind === 'منتظم (دمج s)') {
+      return lang === 'de'
+        ? `S-Regel: Der Stamm endet auf s / ß / z / x — bei „du“ wird nur -t statt -st angehängt (${f.du}).`
+        : `S-merge rule: The stem ends in s / ß / z / x, so "du" takes -t instead of -st (${f.du}).`;
+    }
+    if (conj.kind === 'منتظم (-eln)') {
+      return lang === 'de'
+        ? `Verb auf -eln: Bei „ich“ entfällt oft das „e“ vor „l“ (${f.ich}); die übrigen Formen sind regelmäßig.`
+        : `Verb ending in -eln: Drop the "e" before "l" with "ich" (${f.ich}); all other forms take regular endings.`;
+    }
+    if (conj.kind === 'منتظم (-ern)') {
+      return lang === 'de'
+        ? `Verb auf -ern: Regelmäßige Endungen; „wir“ und „sie/Sie“ entsprechen dem Infinitiv (${inf}).`
+        : `Verb ending in -ern: Takes regular endings; "wir" and "sie/Sie" match the infinitive (${inf}).`;
+    }
+    if (conj.kind === 'فعل مساعد') {
+      return lang === 'de'
+        ? `Modalverb (${inf}): „ich“ und „er/sie/es“ sind gleich und haben keine Endung (${f.ich} / ${f.du} / ${f.er}).`
+        : `Modal verb (${inf}): "ich" and "er/sie/es" share the same form without an ending (${f.ich} / ${f.du} / ${f.er}).`;
+    }
+    if (conj.kind && conj.kind.startsWith('تغيير جذر')) {
+      const m = conj.kind.match(/\(([^)]+)\)/);
+      const change = m ? m[1] : '';
+      return lang === 'de'
+        ? `Starkes Verb mit Vokalwechsel (${change}): Der Stammvokal ändert sich bei „du“ (${f.du}) und „er/sie/es“ (${f.er}).`
+        : `Strong verb with stem vowel change (${change}): The vowel changes for "du" (${f.du}) and "er/sie/es" (${f.er}).`;
+    }
+    return lang === 'de'
+      ? `Unregelmäßiges Verb (${inf}): Besondere Formen im Präsens — ich ${f.ich}, du ${f.du}, er/sie/es ${f.er}.`
+      : `Irregular verb (${inf}): Memorize the present-tense forms — ich ${f.ich}, du ${f.du}, er/sie/es ${f.er}.`;
+  }
+
   window.VerbConjugator = {
     PRONOUNS,
     isConjugatableVerb,
     conjugateItem,
     buildConjugationDistractors,
+    getLocalizedKind,
+    getLocalizedRule,
   };
 })();

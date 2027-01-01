@@ -112,17 +112,21 @@
     return null;
   }
 
+  const T = (key, vars) => (window.AppI18n ? window.AppI18n.t(key, vars) : key);
+  const isRtlUi = () => (window.AppI18n ? window.AppI18n.isRtl() : true);
+  const uiLocale = () => (window.AppI18n ? window.AppI18n.getLocale() : 'ar-EG');
+
   function getArticleStyle(article, isDark = false) {
     if (isDark) {
-      if (article === 'der') return { bg: '#172A46', fg: '#93C5FD', label: 'der (مذكر)' };
-      if (article === 'die') return { bg: '#3D192B', fg: '#F9A8D4', label: 'die (مؤنث)' };
-      if (article === 'das') return { bg: '#133524', fg: '#86EFAC', label: 'das (محايد)' };
-      return { bg: '#1F2E2A', fg: '#CBD5E1', label: 'أخرى' };
+      if (article === 'der') return { bg: '#172A46', fg: '#93C5FD', label: T('der (مذكر)') };
+      if (article === 'die') return { bg: '#3D192B', fg: '#F9A8D4', label: T('die (مؤنث)') };
+      if (article === 'das') return { bg: '#133524', fg: '#86EFAC', label: T('das (محايد)') };
+      return { bg: '#1F2E2A', fg: '#CBD5E1', label: T('أخرى') };
     }
-    if (article === 'der') return { bg: '#DCEAFE', fg: '#1D4ED8', label: 'der (مذكر)' };
-    if (article === 'die') return { bg: '#FCE7F3', fg: '#9D174D', label: 'die (مؤنث)' };
-    if (article === 'das') return { bg: '#DCFCE7', fg: '#166534', label: 'das (محايد)' };
-    return { bg: '#E4E7EC', fg: '#374151', label: 'أخرى' };
+    if (article === 'der') return { bg: '#DCEAFE', fg: '#1D4ED8', label: T('der (مذكر)') };
+    if (article === 'die') return { bg: '#FCE7F3', fg: '#9D174D', label: T('die (مؤنث)') };
+    if (article === 'das') return { bg: '#DCFCE7', fg: '#166534', label: T('das (محايد)') };
+    return { bg: '#E4E7EC', fg: '#374151', label: T('أخرى') };
   }
 
   let speakBlankTimer = null;
@@ -453,7 +457,7 @@
         isCorrect: true,
         capTip: missedCapital,
         note: missedCapital
-          ? `تذكير مهم (Großschreibung): إجابتك صحيحة، لكن الأسماء في الألمانية تبدأ دائماً بحرف كبير: ${targetWithArt}`
+          ? T('تذكير مهم (Großschreibung): إجابتك صحيحة، لكن الأسماء في الألمانية تبدأ دائماً بحرف كبير: {w}', { w: targetWithArt })
           : null,
         expected: targetWithArt,
       };
@@ -465,7 +469,7 @@
       if (artMatch && artMatch[2].toLowerCase() === wLow && artMatch[1].toLowerCase() !== item.articleKey) {
         return {
           isCorrect: false,
-          note: `كتابة الكلمة صحيحة، لكن أداة التعريف غير صحيحة! الصواب: ${targetWithArt}`,
+          note: T('كتابة الكلمة صحيحة، لكن أداة التعريف غير صحيحة! الصواب: {w}', { w: targetWithArt }),
           expected: targetWithArt,
         };
       }
@@ -476,7 +480,7 @@
     if (uStrip === stripGermanSpecials(targetWord) || uStrip === stripGermanSpecials(targetWithArt)) {
       return {
         isCorrect: false,
-        note: `انتبه لحروف الإمالة (ä / ö / ü / ß)! استخدم شريط الحروف الألمانية بالأسفل — الصواب: ${targetWithArt}`,
+        note: T('انتبه لحروف الإمالة (ä / ö / ü / ß)! استخدم شريط الحروف الألمانية بالأسفل — الصواب: {w}', { w: targetWithArt }),
         expected: targetWithArt,
       };
     }
@@ -529,8 +533,8 @@
     if (isCorrection) {
       return {
         kind: 'correction',
-        label: 'تصويب هام',
-        title: 'تصويب وتنبيه لغوي هام',
+        label: T('تصويب هام'),
+        title: T('تصويب وتنبيه لغوي هام'),
         btnStyle: isOpen
           ? {
               backgroundColor: '#D97706',
@@ -553,8 +557,8 @@
     if (hasNotes) {
       return {
         kind: 'info',
-        label: 'ملاحظة',
-        title: 'معلومة وملاحظة لغوية',
+        label: T('ملاحظة'),
+        title: T('معلومة وملاحظة لغوية'),
         btnStyle: isOpen
           ? {
               backgroundColor: '#0284C7',
@@ -576,8 +580,8 @@
 
     return {
       kind: 'sheet',
-      label: 'ملاحظة',
-      title: 'تفاصيل الورقة',
+      label: T('ملاحظة'),
+      title: T('تفاصيل الورقة'),
       btnStyle: isOpen
         ? {
             backgroundColor: isDark ? '#46A395' : '#3D8C80',
@@ -637,9 +641,10 @@
   function formatMultiFilterLabel(arr, allText, mapFn = null) {
     if (!Array.isArray(arr) || arr.length === 0) return allText;
     const mapped = mapFn ? arr.map(mapFn) : arr;
+    const sep = isRtlUi() ? '، ' : ', ';
     if (mapped.length === 1) return mapped[0];
-    if (mapped.length === 2) return `${mapped[0]}، ${mapped[1]}`;
-    return `${mapped[0]}، ${mapped[1]} (+${mapped.length - 2})`;
+    if (mapped.length === 2) return `${mapped[0]}${sep}${mapped[1]}`;
+    return `${mapped[0]}${sep}${mapped[1]} (+${mapped.length - 2})`;
   }
 
   // Reusable Multi-Select Dropdown (position: fixed so it NEVER clips inside sticky/scrollable mobile bars)
@@ -757,7 +762,7 @@
                 }
           }
           className=${`inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap ${maxWidthClass}`}
-          title=${isActive ? `المحدد (${selectedArr.length}): ${selectedArr.join('، ')}` : allLabel}
+          title=${isActive ? T('المحدد ({n}): {list}', { n: selectedArr.length, list: selectedArr.join(isRtlUi() ? '، ' : ', ') }) : allLabel}
         >
           <span className="truncate">${triggerLabel}</span>
           ${isActive &&
@@ -778,7 +783,7 @@
           html`
             <div
               ref=${menuRef}
-              dir="rtl"
+              dir=${isRtlUi() ? 'rtl' : 'ltr'}
               style=${{
                 position: 'fixed',
                 top: `${menuPos.top}px`,
@@ -802,7 +807,7 @@
                   style=${{ color: theme.primary }}
                   className="text-xs font-bold hover:underline whitespace-nowrap"
                 >
-                  ${selectedArr.length === 0 ? '✓ الكل محدد' : 'اختيار الكل (مسح)'}
+                  ${selectedArr.length === 0 ? T('✓ الكل محدد') : T('اختيار الكل (مسح)')}
                 </button>
                 <button
                   type="button"
@@ -810,7 +815,7 @@
                   style=${{ backgroundColor: theme.primary, color: '#FFFFFF' }}
                   className="px-2.5 py-0.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
                 >
-                  تم
+                  ${T('تم')}
                 </button>
               </div>
 
@@ -822,7 +827,7 @@
                     type="text"
                     value=${filterText}
                     onChange=${(e) => setFilterText(e.target.value)}
-                    placeholder="ابحث داخل القائمة..."
+                    placeholder=${T('ابحث داخل القائمة...')}
                     className="w-full px-2.5 py-1 rounded-lg border border-black/[0.12] text-xs focus:outline-none focus:border-teal-600"
                   />
                 </div>
@@ -831,7 +836,7 @@
               <!-- Scrollable multi-select checkbox list -->
               <div className="overflow-y-auto p-1.5 space-y-0.5 flex-1">
                 ${filteredOpts.length === 0
-                  ? html`<div className="text-xs text-slate-400 text-center py-4">لا توجد نتائج</div>`
+                  ? html`<div className="text-xs text-slate-400 text-center py-4">${T('لا توجد نتائج')}</div>`
                   : filteredOpts.map((opt) => {
                       const checked = selectedSet.has(opt.value);
                       return html`
@@ -892,12 +897,15 @@
     onClearPin,
     themeMode,
     onToggleTheme,
+    uiLang,
+    onChangeLang,
     progress,
     setProgress,
     videos,
     setVideos,
   }) {
     const isDark = themeMode === 'dark';
+    const isRtl = uiLang === 'ar';
     const THEME = isDark ? DARK_THEME : LIGHT_THEME;
     const { headerRef, controlsHidden, isScrolled } = window.useStickyHeader();
 
@@ -1055,9 +1063,9 @@
       setPinBusy(false);
       if (res && res.ok) {
         setPinInput('');
-        showToast('تم تفعيل الحفظ السحابي الدائم في Google Sheet ✓');
+        showToast(T('تم تفعيل الحفظ السحابي الدائم في Google Sheet ✓'));
       } else {
-        setPinError((res && res.error) || 'الرمز السري غير صحيح');
+        setPinError((res && res.error) || T('الرمز السري غير صحيح'));
       }
     };
 
@@ -2076,7 +2084,7 @@
                   ...altEval,
                   note:
                     altEval.note ||
-                    `إجابة صحيحة! (مرادف صحيح ومعتمد، والبطاقة الحالية تعرض أيضاً: ${evalRes.expected})`,
+                    T('إجابة صحيحة! (مرادف صحيح ومعتمد، والبطاقة الحالية تعرض أيضاً: {w})', { w: evalRes.expected }),
                 };
                 break;
               }
@@ -2632,14 +2640,14 @@
       if (!window.VideoStudio) return;
       const rawUrl = String(videoUrlInput || '').trim();
       if (!rawUrl) {
-        setVideoAddError('الصق رابط فيديو يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي أولاً');
+        setVideoAddError(T('الصق رابط فيديو يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي أولاً'));
         return;
       }
       const parsed = window.VideoStudio.parseMediaUrl
         ? window.VideoStudio.parseMediaUrl(rawUrl)
         : window.VideoStudio.parseYouTubeUrl(rawUrl);
       if (!parsed) {
-        setVideoAddError('الرابط غير صالح — الصق رابطاً كاملاً من يوتيوب أو إنستجرام أو فيسبوك أو أي موقع تعليمي');
+        setVideoAddError(T('الرابط غير صالح — الصق رابطاً كاملاً من يوتيوب أو إنستجرام أو فيسبوك أو أي موقع تعليمي'));
         return;
       }
 
@@ -2659,7 +2667,7 @@
         setVideoUrlInput('');
         setVideoTitleInput('');
         setVideoAddError('');
-        showToast('هذا المصدر موجود بالفعل في مكتبتك — تم فتحه الآن');
+        showToast(T('هذا المصدر موجود بالفعل في مكتبتك — تم فتحه الآن'));
         return;
       }
 
@@ -2710,12 +2718,12 @@
       setVideoAddBusy(false);
       const platformLabel =
         (window.VideoStudio.PLATFORM_META[parsed.platform] &&
-          window.VideoStudio.PLATFORM_META[parsed.platform].label) ||
-        'المصدر';
+          T(window.VideoStudio.PLATFORM_META[parsed.platform].label)) ||
+        T('رابط تعليمي');
       showToast(
         autoChapters.length > 0
-          ? `تمت إضافة الفيديو وجلب ${autoChapters.length} فصول تلقائياً ✓`
-          : `تمت إضافة رابط ${platformLabel} إلى مكتبتك ✓`
+          ? T('تمت إضافة الفيديو وجلب {n} فصول تلقائياً ✓', { n: autoChapters.length })
+          : T('تمت إضافة رابط {p} إلى مكتبتك ✓', { p: platformLabel })
       );
     };
 
@@ -2729,7 +2737,7 @@
         return next;
       });
       if (editingVideoTitleId === id) setEditingVideoTitleId(null);
-      showToast('تم حذف الفيديو من مكتبتك');
+      showToast(T('تم حذف الفيديو من مكتبتك'));
     };
 
     const handleStartEditVideoTitle = (v) => {
@@ -2750,7 +2758,7 @@
       );
       setEditingVideoTitleId(null);
       setEditingVideoTitleText('');
-      showToast('تم تحديث العنوان وحفظه ✓');
+      showToast(T('تم تحديث العنوان وحفظه ✓'));
     };
 
     const handleAddVideoNote = (e) => {
@@ -2783,7 +2791,7 @@
       );
       setVideoNoteTime('');
       setVideoNoteText('');
-      showToast('تم حفظ الملحوظة على الفيديو ✓');
+      showToast(T('تم حفظ الملحوظة على الفيديو ✓'));
     };
 
     const handleDeleteVideoNote = (videoId, noteId) => {
@@ -2841,13 +2849,13 @@
         try {
           localStorage.setItem('german_trainer_video_chapters_open_v1', '1');
         } catch (e) {}
-        showToast(`تم جلب ${res.chapters.length} فصول من يوتيوب تلقائياً وحفظها ✓`);
+        showToast(T('تم جلب {n} فصول من يوتيوب تلقائياً وحفظها ✓', { n: res.chapters.length }));
       } else if (res && res.needsPermission) {
         setChaptersStatusMsg(
           'محتاج تمنح إذن الاتصال بيوتيوب مرة واحدة فقط داخل Apps Script: افتح Apps Script ← اختر الدالة extractYouTubeChapters (أو activateYouTubeChaptersPermission) من القائمة العلوية ← اضغط ▶ Run ← Review permissions → Allow. بعدها هيشتغل الجلب التلقائي للأبد!'
         );
       } else if (res && res.supported && res.chapters.length === 0) {
-        setChaptersStatusMsg('هذا الفيديو لا يحتوي على فصول مقسمة على يوتيوب.');
+        setChaptersStatusMsg(T('هذا الفيديو لا يحتوي على فصول مقسمة على يوتيوب.'));
       } else {
         setChaptersStatusMsg(
           'تأكد من تحديث Apps Script بآخر نسخة من Code.gs (مع عمل New version → Deploy)، ثم تشغيل الدالة مرة واحدة لمنح الإذن.'
@@ -2880,7 +2888,7 @@
       if (!activeVideo || !window.VideoStudio) return;
       const parsed = window.VideoStudio.parseChaptersFromText(chaptersPasteText);
       if (parsed.length === 0) {
-        setChaptersStatusMsg('لم يتم العثور على توقيتات صالحة — الصق نصاً مثل: 00:00 المقدمة / 01:45 التحيات');
+        setChaptersStatusMsg(T('لم يتم العثور على توقيتات صالحة — الصق نصاً مثل: 00:00 المقدمة / 01:45 التحيات'));
         return;
       }
       const nowIso = new Date().toISOString();
@@ -2892,7 +2900,7 @@
       setChaptersPasteText('');
       setChaptersPasteOpen(false);
       setChaptersStatusMsg('');
-      showToast(`تم استخراج ${parsed.length} فصول بنجاح ✓`);
+      showToast(T('تم استخراج {n} فصول بنجاح ✓', { n: parsed.length }));
     };
 
     const handleClearVideoChapters = () => {
@@ -2961,7 +2969,7 @@
       if (!window.AppTranslator) return;
       const rawText = String(override && typeof override.text === 'string' ? override.text : trQuery).trim();
       if (!rawText) {
-        setTrError('اكتب كلمة أو جملة أولاً للترجمة');
+        setTrError(T('اكتب كلمة أو جملة أولاً للترجمة'));
         return;
       }
 
@@ -3043,7 +3051,7 @@
             .catch(() => {});
         }
       } catch (err) {
-        setTrError((err && err.message) || 'تعذر الاتصال بخدمة الترجمة حالياً');
+        setTrError((err && err.message) || T('تعذر الاتصال بخدمة الترجمة حالياً'));
       } finally {
         setTrLoading(false);
       }
@@ -3085,7 +3093,7 @@
 
       if (editingItem) {
         updateItem(vocabRangeIndex, editingItem.index_, rowArr);
-        showToast('تم تحديث البطاقة بنجاح');
+        showToast(T('تم تحديث البطاقة بنجاح'));
       } else {
         const isCreatingNew = formTargetLesson === '__NEW__';
         const resolvedLesson = isCreatingNew ? formNewLessonName.trim() : formTargetLesson;
@@ -3095,8 +3103,8 @@
         });
         showToast(
           resolvedLesson
-            ? `تمت إضافة "${formState.german.trim()}" إلى ${cleanLesson(resolvedLesson)} ✓`
-            : `تمت إضافة "${formState.german.trim()}" إلى قاموسك ✓`
+            ? T('تمت إضافة "{w}" إلى {l} ✓', { w: formState.german.trim(), l: cleanLesson(resolvedLesson) })
+            : T('تمت إضافة "{w}" إلى قاموسك ✓', { w: formState.german.trim() })
         );
       }
       setDrawerOpen(false);
@@ -3104,7 +3112,7 @@
 
     const handleDeleteItem = (it) => {
       deleteItem(vocabRangeIndex, it.index_);
-      showToast(`تم حذف "${it.german}"`);
+      showToast(T('تم حذف "{w}"', { w: it.german }));
     };
 
     const toggleRevealCard = (idx) => {
@@ -3221,9 +3229,9 @@
             throw new Error('Invalid format');
           }
           setDataModalOpen(false);
-          showToast('تم استيراد النسخة الاحتياطية بنجاح');
+          showToast(T('تم استيراد النسخة الاحتياطية بنجاح'));
         } catch (err) {
-          showToast('ملف النسخة الاحتياطية غير صالح');
+          showToast(T('ملف النسخة الاحتياطية غير صالح'));
         }
       };
       reader.readAsText(file);
@@ -3430,10 +3438,10 @@
 
     // Reading context label for Layer 1 pinned bar
     const summaryContextLabel = [
-      formatMultiFilterLabel(selectedLesson, 'كل الدروس', cleanLesson),
+      formatMultiFilterLabel(selectedLesson, T('كل الدروس'), cleanLesson),
       selectedCategory.length > 0 ? formatMultiFilterLabel(selectedCategory, '') : null,
       selectedArticleFilter.length > 0 ? formatMultiFilterLabel(selectedArticleFilter, '') : null,
-      searchQuery.trim() ? `بحث: "${searchQuery.trim()}"` : null,
+      searchQuery.trim() ? T('بحث: "{q}"', { q: searchQuery.trim() }) : null,
     ]
       .filter(Boolean)
       .join(' • ');
@@ -3553,7 +3561,7 @@
         examAvg,
         examBest,
       };
-    }, [progress, items, lessons, activeMistakeKeySet, examHistory]);
+    }, [progress, items, lessons, activeMistakeKeySet, examHistory, uiLang]);
 
     const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل' }) => {
       setQuizFormat('all');
@@ -3590,21 +3598,24 @@
     // Compact 6-Pronoun Conjugation Mini-Table (used in Quiz Feedback & Library verb ⓘ popovers)
     const renderConjugationMiniTable = (conj, highlightPronounId = null, compact = false) => {
       if (!conj || !window.VerbConjugator) return null;
-      const shortAr = {
-        ich: 'أنا',
-        du: 'أنت',
-        er: 'هو / هي',
-        wir: 'نحن',
-        ihr: 'أنتم',
-        sie: 'هم / حضرتك',
+      const shortPron = {
+        ich: T('أنا'),
+        du: T('أنت'),
+        er: T('هو / هي'),
+        wir: T('نحن'),
+        ihr: T('أنتم'),
+        sie: T('هم / حضرتك'),
       };
+      const conjKindLabel = window.VerbConjugator.getLocalizedKind
+        ? window.VerbConjugator.getLocalizedKind(conj, uiLang)
+        : conj.kind;
       return html`
         <div className=${`space-y-1.5 ${compact ? 'pt-1.5 border-t border-black/[0.08]' : ''}`}>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-bold" style=${{ color: THEME.primary }}>
-              تصريف الفعل (Präsens) — ${conj.kind}
+              ${T('تصريف الفعل (Präsens) — {k}', { k: conjKindLabel })}
             </span>
-            <span className="text-[10px] text-slate-500">اضغط على أي تصريف للاستماع 🔊</span>
+            <span className="text-[10px] text-slate-500">${T('اضغط على أي تصريف للاستماع 🔊')}</span>
           </div>
           <div
             dir="ltr"
@@ -3638,18 +3649,21 @@
                   className=${`flex items-center justify-between gap-1.5 ${
                     compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
                   } rounded-xl border text-left transition-colors`}
-                  title=${`استمع: ${speakStr}`}
+                  title=${T('استمع: {s}', { s: speakStr })}
                 >
                   <span className="truncate font-bold">
                     <span className=${isHighlighted ? 'opacity-85 mr-1' : 'opacity-60 mr-1'}>${p.de}</span>
                     <span>${form}</span>
                   </span>
-                  <span
-                    dir="rtl"
-                    className=${`text-[10px] shrink-0 ${isHighlighted ? 'opacity-90' : 'text-slate-500'}`}
-                  >
-                    ${shortAr[p.id]}
-                  </span>
+                  ${uiLang !== 'de' &&
+                  html`
+                    <span
+                      dir=${isRtl ? 'rtl' : 'ltr'}
+                      className=${`text-[10px] shrink-0 ${isHighlighted ? 'opacity-90' : 'text-slate-500'}`}
+                    >
+                      ${shortPron[p.id]}
+                    </span>
+                  `}
                 </button>
               `;
             })}
@@ -3707,8 +3721,8 @@
             className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
               isOpen ? 'is-open' : ''
             }`}
-            aria-label="عرض ترجمة ونطق هذا الخيار"
-            title="عرض تفاصيل هذا الخيار"
+            aria-label=${T('عرض ترجمة ونطق هذا الخيار')}
+            title=${T('عرض تفاصيل هذا الخيار')}
           >
             <${Info} className="w-3.5 h-3.5" />
           </button>
@@ -3716,14 +3730,14 @@
           ${isOpen &&
           renderPortaledPopover(html`
             <div
-              dir="rtl"
+              dir=${isRtl ? 'rtl' : 'ltr'}
               data-canvas-id="option-info-popover"
               onClick=${(e) => e.stopPropagation()}
               style=${getFixedPopoverStyle(
                 optionInfoPopover,
                 isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7'
               )}
-              className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
+              className=${`note-floating-popover rounded-2xl border p-3 shadow-2xl ${isRtl ? 'text-right' : 'text-left'} space-y-2`}
             >
               <div dir="ltr" className="flex items-start justify-between gap-2 pb-1.5 border-b border-black/[0.08]">
                 <div className="flex items-start gap-2 min-w-0 flex-1 text-left">
@@ -3734,7 +3748,7 @@
                     }
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
-                    title="استماع للنطق بالألمانية"
+                    title=${T('استماع للنطق بالألمانية')}
                   >
                     <${Volume2} className="w-3.5 h-3.5" />
                   </button>
@@ -3756,12 +3770,12 @@
                   type="button"
                   onClick=${() => setOptionInfoPopover(null)}
                   className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
-                  title="إغلاق"
+                  title=${T('إغلاق')}
                 >
                   <${X} className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="text-sm font-bold text-teal-800 leading-snug">${optItem.arabic}</div>
+              <div dir="rtl" className="text-sm font-bold text-teal-800 leading-snug text-right">${optItem.arabic}</div>
               ${optItem.ipa &&
               html`
                 <div
@@ -3805,23 +3819,23 @@
 
     // 3 Clean Top-Level Pillars (Option A)
     const primaryTabs = [
-      { id: 'home', targetTab: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', Icon: Home },
+      { id: 'home', targetTab: 'home', label: T('الرئيسية'), shortLabel: T('الرئيسية'), Icon: Home },
       {
         id: 'practice',
         targetTab: 'quiz',
-        label: 'التدريب والاختبارات',
-        shortLabel: 'التدريب',
+        label: T('التدريب والاختبارات'),
+        shortLabel: T('التدريب'),
         Icon: Brain,
         badge: activeMistakes.length,
       },
-      { id: 'library', targetTab: 'summary', label: 'المكتبة والمراجعة', shortLabel: 'المكتبة', Icon: BookOpen },
+      { id: 'library', targetTab: 'summary', label: T('المكتبة والمراجعة'), shortLabel: T('المكتبة'), Icon: BookOpen },
     ];
 
     const renderSectionSubBar = (section) => {
       if (section === 'practice') {
         const subItems = [
-          { id: 'quiz', label: 'الاختبارات التفاعلية', Icon: Brain },
-          { id: 'mistakes', label: 'بنك الأخطاء', Icon: Target, badge: activeMistakes.length },
+          { id: 'quiz', label: T('الاختبارات التفاعلية'), Icon: Brain },
+          { id: 'mistakes', label: T('بنك الأخطاء'), Icon: Target, badge: activeMistakes.length },
         ];
         return html`
           <div className="flex items-center justify-between gap-2">
@@ -3867,12 +3881,12 @@
 
       if (section === 'library') {
         const subItems = [
-          { id: 'summary', label: 'المفردات والجمل', Icon: Layers, count: items.length },
-          { id: 'phonetics', label: 'الحروف الصوتية', Icon: Volume2 },
-          { id: 'notes', label: 'الفوائد اللغوية', Icon: BookOpen },
+          { id: 'summary', label: T('المفردات والجمل'), Icon: Layers, count: items.length },
+          { id: 'phonetics', label: T('الحروف الصوتية'), Icon: Volume2 },
+          { id: 'notes', label: T('الفوائد اللغوية'), Icon: BookOpen },
           {
             id: 'videos',
-            label: 'الفيديوهات والمصادر',
+            label: T('الفيديوهات والمصادر'),
             Icon: Video,
             count: safeVideos.length > 0 ? safeVideos.length : undefined,
           },
@@ -3933,7 +3947,7 @@
                 className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
               >
                 <${Home} className="w-3.5 h-3.5 shrink-0" />
-                <span>الرئيسية</span>
+                <span>${T('الرئيسية')}</span>
               </button>
               <button
                 type="button"
@@ -3941,7 +3955,7 @@
                 className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
               >
                 <${BarChart3} className="w-3.5 h-3.5 shrink-0" />
-                <span>التقدم والإحصائيات</span>
+                <span>${T('التقدم والإحصائيات')}</span>
               </button>
             </div>
           </div>
@@ -3953,7 +3967,7 @@
 
     return html`
       <div
-        dir="rtl"
+        dir=${isRtl ? 'rtl' : 'ltr'}
         data-canvas-id="app-root"
         style=${{
           backgroundColor: THEME.bg,
@@ -3986,7 +4000,7 @@
               data-canvas-id="header-bar"
               className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2"
             >
-              <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0 overflow-hidden">
                 <button
                   type="button"
                   data-canvas-id="header-title-group"
@@ -3994,8 +4008,8 @@
                     setActiveTab('home');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="flex flex-col gap-0 min-w-0 flex-1 text-right bg-transparent border-0 p-0 shadow-none"
-                  title="العودة للشاشة الرئيسية"
+                  className=${`flex flex-col gap-0 min-w-0 flex-1 ${isRtl ? 'text-right' : 'text-left'} bg-transparent border-0 p-0 shadow-none`}
+                  title=${T('العودة للشاشة الرئيسية')}
                 >
                   <div className="hidden sm:flex items-center gap-2">
                     <span
@@ -4005,7 +4019,7 @@
                       GOETHE-INSTITUT STYLE • A1
                     </span>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-black/[0.05] text-slate-700 font-medium whitespace-nowrap">
-                      ${items.length} مفردة وجملة
+                      ${T('{n} مفردة وجملة', { n: items.length })}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -4013,7 +4027,7 @@
                       style=${{ fontFamily: THEME.fontHeading }}
                       className="text-base sm:text-xl font-bold tracking-tight truncate"
                     >
-                      مدرب اللغة الألمانية التفاعلي
+                      ${T('مدرب اللغة الألمانية التفاعلي')}
                     </h1>
                     <span className="sm:hidden text-[10px] px-1.5 py-0.5 rounded-full bg-black/[0.06] text-slate-600 font-semibold whitespace-nowrap shrink-0">
                       ${items.length}
@@ -4029,17 +4043,17 @@
                     onClick=${() => setTranslatorOpen(true)}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-2 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
-                    title="المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)"
+                    title=${T('المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)')}
                   >
                     <${Languages} className="w-4 h-4" />
-                    <span className="hidden sm:inline">مترجم</span>
+                    <span className="hidden sm:inline">${T('مترجم')}</span>
                   </button>
                   <button
                     type="button"
                     onClick=${onToggleTheme}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-2 rounded-xl hover:opacity-90 transition-opacity"
-                    title=${isDark ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+                    title=${isDark ? T('التبديل للوضع النهاري') : T('التبديل للوضع الليلي')}
                   >
                     ${isDark ? html`<${Sun} className="w-4 h-4" />` : html`<${Moon} className="w-4 h-4" />`}
                   </button>
@@ -4049,19 +4063,20 @@
                     disabled=${syncState.status === 'syncing'}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="relative flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
-                    title="تحديث من Google Sheet"
+                    title=${T('تحديث من Google Sheet')}
                   >
                     <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
-                    <span className="hidden sm:inline">${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
+                    <span className="hidden sm:inline">${syncState.status === 'syncing' ? T('جاري التحديث...') : T('تحديث الشيت')}</span>
                     ${syncState.status === 'synced' &&
                     html`<span className="absolute top-1 right-1 sm:static w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white sm:ring-0" />`}
                   </button>
                   <button
                     type="button"
+                    data-canvas-id="open-settings-mobile-btn"
                     onClick=${() => setDataModalOpen(true)}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-2 rounded-xl hover:opacity-90 transition-opacity"
-                    title="إدارة البيانات والمزامنة"
+                    title=${T('إدارة البيانات والمزامنة')}
                   >
                     <${Database} className="w-4 h-4" />
                   </button>
@@ -4072,8 +4087,8 @@
                     className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-sm whitespace-nowrap"
                   >
                     <${Plus} className="w-4 h-4" />
-                    <span className="sm:hidden">إضافة</span>
-                    <span className="hidden sm:inline">إضافة كلمة</span>
+                    <span className="sm:hidden">${T('إضافة')}</span>
+                    <span className="hidden sm:inline">${T('إضافة كلمة')}</span>
                   </button>
                 </div>
               </div>
@@ -4129,17 +4144,17 @@
                     onClick=${() => setTranslatorOpen(true)}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap"
-                    title="المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)"
+                    title=${T('المترجم الفوري (ألماني ↔ عربي ↔ إنجليزي)')}
                   >
                     <${Languages} className="w-4 h-4" />
-                    <span>مترجم</span>
+                    <span>${T('مترجم')}</span>
                   </button>
                   <button
                     type="button"
                     onClick=${onToggleTheme}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-2.5 rounded-xl hover:opacity-90 transition-opacity"
-                    title=${isDark ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+                    title=${isDark ? T('التبديل للوضع النهاري') : T('التبديل للوضع الليلي')}
                   >
                     ${isDark ? html`<${Sun} className="w-4 h-4" />` : html`<${Moon} className="w-4 h-4" />`}
                   </button>
@@ -4149,19 +4164,20 @@
                     disabled=${syncState.status === 'syncing'}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="relative flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap"
-                    title="تحديث تلقائي من Google Sheet"
+                    title=${T('تحديث تلقائي من Google Sheet')}
                   >
                     <${RefreshCw} className=${`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
-                    <span>${syncState.status === 'syncing' ? 'جاري التحديث...' : 'تحديث الشيت'}</span>
+                    <span>${syncState.status === 'syncing' ? T('جاري التحديث...') : T('تحديث الشيت')}</span>
                     ${syncState.status === 'synced' &&
                     html`<span className="w-2 h-2 rounded-full bg-emerald-500" />`}
                   </button>
                   <button
                     type="button"
+                    data-canvas-id="open-settings-btn"
                     onClick=${() => setDataModalOpen(true)}
                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                     className="p-2.5 rounded-xl hover:opacity-90 transition-opacity"
-                    title="إدارة البيانات والمزامنة"
+                    title=${T('إدارة البيانات والمزامنة')}
                   >
                     <${Database} className="w-4 h-4" />
                   </button>
@@ -4173,7 +4189,7 @@
                     className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
                   >
                     <${Plus} className="w-4 h-4" />
-                    <span>إضافة كلمة</span>
+                    <span>${T('إضافة كلمة')}</span>
                   </button>
                 </div>
               </div>
@@ -4202,12 +4218,12 @@
                   onClick=${() => speakGerman(greeting.german)}
                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                   className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0"
-                  title="استمع للتحية بالألمانية"
+                  title=${T('استمع للتحية بالألمانية')}
                 >
                   <${Volume2} className="w-3.5 h-3.5" />
                 </button>
                 <span className="text-xs sm:text-sm font-semibold text-slate-500">
-                  — ماذا تريد أن تذاكر اليوم؟
+                  ${T('— ماذا تريد أن تذاكر اليوم؟')}
                 </span>
               </div>
 
@@ -4229,14 +4245,14 @@
                           style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
                           className="px-2.5 py-1 rounded-full text-[11px] font-bold"
                         >
-                          ${activeMistakes.length} خطأ نشط
+                          ${T('{n} خطأ نشط', { n: activeMistakes.length })}
                         </span>
                       `}
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900">التدريب والاختبارات</h3>
+                      <h3 className="text-lg font-bold text-slate-900">${T('التدريب والاختبارات')}</h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        8 أنواع أسئلة تفاعلية (معنى، أدوات، تصريف أفعال، جمل، استماع، كتابة وإملاء) مع بنك الأخطاء الذكي.
+                        ${T('8 أنواع أسئلة تفاعلية (معنى، أدوات، تصريف أفعال، جمل، استماع، كتابة وإملاء) مع بنك الأخطاء الذكي.')}
                       </p>
                     </div>
                   </div>
@@ -4249,7 +4265,7 @@
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
                       <${Play} className="w-4 h-4" />
-                      <span>ابدأ اختبار شامل</span>
+                      <span>${T('ابدأ اختبار شامل')}</span>
                     </button>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -4258,7 +4274,7 @@
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                         className="px-3 py-2 rounded-xl text-xs font-bold text-center"
                       >
-                        امتحان 25 سؤال
+                        ${T('امتحان 25 سؤال')}
                       </button>
                       <button
                         type="button"
@@ -4269,7 +4285,7 @@
                         style=${{ backgroundColor: THEME.lane, color: activeMistakes.length > 0 ? THEME.accent : THEME.fg }}
                         className="px-3 py-2 rounded-xl text-xs font-bold text-center"
                       >
-                        بنك الأخطاء (${activeMistakes.length})
+                        ${T('بنك الأخطاء ({n})', { n: activeMistakes.length })}
                       </button>
                     </div>
                   </div>
@@ -4289,13 +4305,13 @@
                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                         className="px-2.5 py-1 rounded-full text-[11px] font-bold font-mono"
                       >
-                        ${items.length} مفردة
+                        ${T('{n} مفردة', { n: items.length })}
                       </span>
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900">المكتبة والمراجعة</h3>
+                      <h3 className="text-lg font-bold text-slate-900">${T('المكتبة والمراجعة')}</h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        تصفّح المفردات والجمل بوضع القائمة أو البطاقات، مع مرجع الحروف الصوتية والفوائد اللغوية.
+                        ${T('تصفّح المفردات والجمل بوضع القائمة أو البطاقات، مع مرجع الحروف الصوتية والفوائد اللغوية.')}
                       </p>
                     </div>
                   </div>
@@ -4311,7 +4327,7 @@
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
                       <${Layers} className="w-4 h-4" />
-                      <span>المفردات والجمل</span>
+                      <span>${T('المفردات والجمل')}</span>
                     </button>
                     <div className="grid grid-cols-3 gap-2">
                       <button
@@ -4322,9 +4338,9 @@
                         }}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                         className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
-                        title="الحروف والتراكيب الصوتية"
+                        title=${T('الحروف والتراكيب الصوتية')}
                       >
-                        الصوتيات
+                        ${T('الصوتيات')}
                       </button>
                       <button
                         type="button"
@@ -4334,9 +4350,9 @@
                         }}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                         className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
-                        title="الفوائد والتصويبات اللغوية"
+                        title=${T('الفوائد والتصويبات اللغوية')}
                       >
-                        الفوائد
+                        ${T('الفوائد')}
                       </button>
                       <button
                         type="button"
@@ -4347,9 +4363,9 @@
                         }}
                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                         className="px-2 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
-                        title="استوديو فيديوهات يوتيوب"
+                        title=${T('استوديو فيديوهات يوتيوب')}
                       >
-                        فيديوهات${safeVideos.length > 0 ? ` (${safeVideos.length})` : ''}
+                        ${T('فيديوهات')}${safeVideos.length > 0 ? ` (${safeVideos.length})` : ''}
                       </button>
                     </div>
                   </div>
@@ -4369,18 +4385,18 @@
                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                         className="px-2.5 py-1 rounded-full text-[11px] font-bold"
                       >
-                        ${lessons.length} درس
+                        ${T('{n} درس', { n: lessons.length })}
                       </span>
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900">التقدم والدروس</h3>
+                      <h3 className="text-lg font-bold text-slate-900">${T('التقدم والدروس')}</h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        تابع نشاطك اليومي خلال آخر 7 أيام، وتغطية كل درس، والتصنيفات التي تحتاج تركيزك.
+                        ${T('تابع نشاطك اليومي خلال آخر 7 أيام، وتغطية كل درس، والتصنيفات التي تحتاج تركيزك.')}
                       </p>
                     </div>
                     <div className="space-y-1.5 pt-0.5">
                       <div className="flex items-center justify-between text-xs text-slate-600">
-                        <span>المتدرَّب عليها: ${analytics.practicedUnique} / ${items.length}</span>
+                        <span>${T('المتدرَّب عليها: {a} / {b}', { a: analytics.practicedUnique, b: items.length })}</span>
                         <span className="font-mono font-bold" style=${{ color: THEME.primary }}>${analytics.coveragePct}%</span>
                       </div>
                       <div className="w-full h-2 rounded-full overflow-hidden" style=${{ backgroundColor: THEME.lane }}>
@@ -4403,7 +4419,7 @@
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
                       <${Trophy} className="w-4 h-4" />
-                      <span>عرض التقدم والدروس</span>
+                      <span>${T('عرض التقدم والدروس')}</span>
                     </button>
                     ${activeMistakes.length > 0 &&
                     html`
@@ -4413,7 +4429,7 @@
                         style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
                         className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
                       >
-                        اختبر أخطائي مباشرة (${activeMistakes.length})
+                        ${T('اختبر أخطائي مباشرة ({n})', { n: activeMistakes.length })}
                       </button>
                     `}
                   </div>
@@ -4438,9 +4454,9 @@
                 >
                   <div className="mobile-pill-strip">
                     ${[
-                      { id: 'all', label: 'اختبار شامل' },
-                      { id: 'exam25', label: 'امتحان 25 سؤال' },
-                      { id: 'mistakes', label: 'اختبار أخطائي', count: activeMistakes.length },
+                      { id: 'all', label: T('اختبار شامل') },
+                      { id: 'exam25', label: T('امتحان 25 سؤال') },
+                      { id: 'mistakes', label: T('اختبار أخطائي'), count: activeMistakes.length },
                     ].map(
                       (m) => html`
                         <button
@@ -4490,7 +4506,7 @@
 
                   <div className="flt-controls-row flex flex-wrap items-center gap-2">
                     <${MultiSelectDropdown}
-                      allLabel=${`كل الدروس (${availableQuizLessons.length})`}
+                      allLabel=${T('كل الدروس ({n})', { n: availableQuizLessons.length })}
                       selected=${quizLessonFilter}
                       options=${availableQuizLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${(next) => {
@@ -4507,7 +4523,7 @@
                     />
 
                     <${MultiSelectDropdown}
-                      allLabel=${`كل التصنيفات (${availableQuizCategories.length})`}
+                      allLabel=${T('كل التصنيفات ({n})', { n: availableQuizCategories.length })}
                       selected=${quizCategoryFilter}
                       options=${availableQuizCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
                       onChange=${(next) => {
@@ -4524,9 +4540,9 @@
                     />
 
                     <${MultiSelectDropdown}
-                      allLabel="كل أنواع الأسئلة"
+                      allLabel=${T('كل أنواع الأسئلة')}
                       selected=${quizQuestionType}
-                      options=${availableQuizTypes.map((t) => ({ value: t.id, label: t.label, count: t.total }))}
+                      options=${availableQuizTypes.map((t) => ({ value: t.id, label: T(t.label), count: t.total }))}
                       onChange=${(next) => {
                         setQuizQuestionType(next);
                         setQuestionSnapshots({});
@@ -4556,13 +4572,13 @@
                             <${Trophy} className="w-8 h-8" />
                           </div>
                           <div className="space-y-1">
-                            <h2 className="text-2xl font-bold">اكتمل الامتحان الشامل!</h2>
+                            <h2 className="text-2xl font-bold">${T('اكتمل الامتحان الشامل!')}</h2>
                             <p className="text-sm text-slate-600">
                               ${quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.8
-                                ? 'ممتاز جداً! (Sehr gut!) مستواك رائع'
+                                ? T('ممتاز جداً! (Sehr gut!) مستواك رائع')
                                 : quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.6
-                                ? 'جيد جداً! (Gut gemacht!) واصل التقدم'
-                                : 'بداية جيدة! (Weiter üben!) راجع البطاقات وحاول مجدداً'}
+                                ? T('جيد جداً! (Gut gemacht!) واصل التقدم')
+                                : T('بداية جيدة! (Weiter üben!) راجع البطاقات وحاول مجدداً')}
                             </p>
                           </div>
                           <div
@@ -4573,7 +4589,7 @@
                               <div className="text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
                                 ${quizStats.correct} / ${quizQuestions.length}
                               </div>
-                              <div className="text-xs text-slate-600 mt-0.5">الدرجة النهائية</div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('الدرجة النهائية')}</div>
                             </div>
                             <div className="w-px h-10 bg-black/[0.1]" />
                             <div className="text-center">
@@ -4582,7 +4598,7 @@
                                   ? Math.round((quizStats.correct / quizQuestions.length) * 100)
                                   : 0}%
                               </div>
-                              <div className="text-xs text-slate-600 mt-0.5">النسبة المئوية</div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('النسبة المئوية')}</div>
                             </div>
                           </div>
                           <div className="pt-2">
@@ -4593,7 +4609,7 @@
                               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:opacity-95"
                             >
                               <${RotateCcw} className="w-4 h-4" />
-                              <span>بدء امتحان جديد (25 سؤال)</span>
+                              <span>${T('بدء امتحان جديد (25 سؤال)')}</span>
                             </button>
                           </div>
                         </div>
@@ -4603,7 +4619,7 @@
                           <div className="app-card bg-white rounded-2xl border p-5 space-y-3">
                             <div className="flex items-center gap-2">
                               <${History} className="w-5 h-5" style=${{ color: THEME.primary }} />
-                              <h3 className="text-base font-bold">سجل درجات الامتحانات (${examHistory.length})</h3>
+                              <h3 className="text-base font-bold">${T('سجل درجات الامتحانات ({n})', { n: examHistory.length })}</h3>
                             </div>
                             <div className="divide-y divide-black/[0.06] rounded-xl overflow-hidden border border-black/[0.06]">
                               ${examHistory.map(
@@ -4688,8 +4704,8 @@
                                 className=${`info-note-btn inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0 ${
                                   quizMetaPopover ? 'is-open' : ''
                                 }`}
-                                aria-label="تفاصيل الدرس والتصنيف"
-                                title="عرض الدرس والتصنيف"
+                                aria-label=${T('تفاصيل الدرس والتصنيف')}
+                                title=${T('عرض الدرس والتصنيف')}
                               >
                                 <${Info} className="w-3.5 h-3.5" />
                               </button>
@@ -4697,14 +4713,14 @@
                               ${quizMetaPopover &&
                               renderPortaledPopover(html`
                                 <div
-                                  dir="rtl"
+                                  dir=${isRtl ? 'rtl' : 'ltr'}
                                   data-canvas-id="quiz-meta-popover"
                                   onClick=${(e) => e.stopPropagation()}
                                   style=${getFixedPopoverStyle(
                                     quizMetaPopover,
                                     isDark ? 'rgba(125, 211, 252, 0.52)' : '#0284C7'
                                   )}
-                                  className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
+                                  className=${`note-floating-popover rounded-2xl border p-3 shadow-2xl ${isRtl ? 'text-right' : 'text-left'} space-y-2`}
                                 >
                                   <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                     <span
@@ -4712,13 +4728,13 @@
                                       style=${{ color: isDark ? '#7DD3FC' : '#0369A1' }}
                                     >
                                       <${Info} className="w-3.5 h-3.5 shrink-0" />
-                                      <span>تفاصيل السؤال</span>
+                                      <span>${T('تفاصيل السؤال')}</span>
                                     </span>
                                     <button
                                       type="button"
                                       onClick=${() => setQuizMetaPopover(null)}
                                       className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
-                                      title="إغلاق"
+                                      title=${T('إغلاق')}
                                     >
                                       <${X} className="w-3.5 h-3.5" />
                                     </button>
@@ -4728,9 +4744,9 @@
                                     className="text-xs text-slate-700 px-2.5 py-2 rounded-xl space-y-1.5"
                                   >
                                     <div title=${currentQuestion.item.lesson}>
-                                      <strong>الدرس:</strong> ${cleanLesson(currentQuestion.item.lesson)}
+                                      <strong>${T('الدرس:')}</strong> ${cleanLesson(currentQuestion.item.lesson)}
                                     </div>
-                                    <div><strong>التصنيف:</strong> ${currentQuestion.item.category}</div>
+                                    <div><strong>${T('التصنيف:')}</strong> ${currentQuestion.item.category}</div>
                                     ${(() => {
                                       const linkedVid = findVideoForLesson(currentQuestion.item.lesson);
                                       if (!linkedVid) return null;
@@ -4747,7 +4763,7 @@
                                         >
                                           <${Play} className="w-3 h-3" />
                                           <span>
-                                            شاهد شرح الدرس${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
+                                            ${T('شاهد شرح الدرس')}${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
                                           </span>
                                         </button>
                                       `;
@@ -4757,7 +4773,7 @@
                               `)}
                             </div>
                             <p className="text-sm sm:text-base font-bold text-slate-800 leading-snug">
-                              ${currentQuestion.prompt}
+                              ${T(currentQuestion.prompt)}
                             </p>
                           </div>
 
@@ -4768,14 +4784,14 @@
                             <div
                               style=${{ backgroundColor: THEME.lane }}
                               className="flex items-center px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-mono font-semibold whitespace-nowrap"
-                              title="النتيجة الحالية"
+                              title=${T('النتيجة الحالية')}
                             >
                               <span>${quizStats.correct}/${quizStats.total}</span>
                             </div>
                             <button
                               type="button"
                               onClick=${handleResetQuiz}
-                              title="إعادة الاختبار"
+                              title=${T('إعادة الاختبار')}
                               className="p-1.5 rounded-xl border border-black/[0.1] bg-white hover:bg-black/[0.04] transition-colors"
                             >
                               <${RotateCcw} className="w-3.5 h-3.5" />
@@ -4797,7 +4813,7 @@
                                     className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
                                   >
                                     <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                                    <span>تشغيل الصوت</span>
+                                    <span>${T('تشغيل الصوت')}</span>
                                   </button>
                                   <button
                                     type="button"
@@ -4807,10 +4823,10 @@
                                     }}
                                     style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                     className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors whitespace-nowrap"
-                                    title="استماع بسرعة بطيئة"
+                                    title=${T('استماع بسرعة بطيئة')}
                                   >
                                     <span>🐢</span>
-                                    <span>بطيء</span>
+                                    <span>${T('بطيء')}</span>
                                   </button>
                                 </div>
                               `
@@ -4832,10 +4848,10 @@
                                       }}
                                       style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors whitespace-nowrap"
-                                      title="استماع للنطق بالألمانية (إملاء سمعي)"
+                                      title=${T('استماع للنطق بالألمانية (إملاء سمعي)')}
                                     >
                                       <${Volume2} className="w-4 h-4" />
-                                      <span>استماع للإملاء</span>
+                                      <span>${T('استماع للإملاء')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -4847,7 +4863,7 @@
                                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-black/[0.1] shadow-xs hover:bg-slate-50 transition-colors whitespace-nowrap"
                                     >
                                       <span>🐢</span>
-                                      <span>بطيء</span>
+                                      <span>${T('بطيء')}</span>
                                     </button>
                                   </div>
                                   ${writingHintShown &&
@@ -4896,8 +4912,8 @@
                                       className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
                                       title=${
                                         selectedAnswer === null
-                                          ? 'استماع لمصدر الفعل بالألمانية'
-                                          : 'استماع للضمير مع التصريف الصحيح'
+                                          ? T('استماع لمصدر الفعل بالألمانية')
+                                          : T('استماع للضمير مع التصريف الصحيح')
                                       }
                                     >
                                       <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -4908,10 +4924,10 @@
                                       style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                       className="px-2.5 py-0.5 rounded-lg border border-black/[0.08] font-bold"
                                     >
-                                      ${currentQuestion.pronoun.ar}
+                                      ${T(currentQuestion.pronoun.ar)}
                                     </span>
                                     <span className="text-slate-600 font-semibold">
-                                      الفعل: <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
+                                      ${T('الفعل:')} <strong dir="ltr" className="text-slate-900 font-bold">${currentQuestion.conjugation.infinitive}</strong> (${currentQuestion.item.arabic})
                                     </span>
                                   </div>
                                 </div>
@@ -4946,8 +4962,8 @@
                                       className="p-2 rounded-xl border border-black/[0.1] shadow-xs hover:bg-teal-50 transition-colors shrink-0"
                                       title=${
                                         currentQuestion.type === 'missing' && selectedAnswer === null
-                                          ? 'استماع للجملة مع سكتة مكان الكلمة المفقودة'
-                                          : 'استماع للنطق بالألمانية'
+                                          ? T('استماع للجملة مع سكتة مكان الكلمة المفقودة')
+                                          : T('استماع للنطق بالألمانية')
                                       }
                                     >
                                       <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -4958,7 +4974,7 @@
                           ${currentQuestion.proposedMeaning &&
                           html`
                             <div className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/85 border border-black/[0.08] text-sm sm:text-base font-bold text-teal-900">
-                              <span>المعنى المقترح: ${currentQuestion.proposedMeaning}</span>
+                              <span>${T('المعنى المقترح:')} <span dir="rtl">${currentQuestion.proposedMeaning}</span></span>
                               ${selectedAnswer !== null &&
                               currentQuestion.proposedItem &&
                               renderOptionInfoTrigger(
@@ -4972,7 +4988,7 @@
                           ${currentQuestion.hintArabic &&
                           html`
                             <div className="mt-1.5 text-xs sm:text-sm text-slate-600 font-medium">
-                              المعنى: ${currentQuestion.hintArabic}
+                              ${T('المعنى:')} <span dir="rtl">${currentQuestion.hintArabic}</span>
                             </div>
                           `}
                         </div>
@@ -5048,12 +5064,12 @@
                                     disabled=${selectedAnswer !== null || tfFollowUpActive}
                                     onClick=${() => handleSelectOption(opt)}
                                     style=${btnStyle}
-                                    dir=${isLtrOpt ? 'ltr' : 'rtl'}
+                                    dir=${isLtrOpt ? 'ltr' : currentQuestion.type === 'truefalse' ? (isRtl ? 'rtl' : 'ltr') : 'rtl'}
                                     className=${`w-full py-2.5 sm:py-3.5 ${
                                       optItem ? 'px-9 sm:px-10' : 'px-3 sm:px-3.5'
                                     } rounded-xl border-2 text-sm sm:text-base font-bold transition-all hover:border-teal-600 text-center`}
                                   >
-                                    <span>${opt}</span>
+                                    <span>${currentQuestion.type === 'truefalse' ? T(opt) : opt}</span>
                                   </button>
                                   ${optItem &&
                                   renderOptionInfoTrigger(optKey, optItem, isLtrOpt ? 'right-2' : 'left-2')}
@@ -5069,7 +5085,7 @@
                         html`
                           <div ref=${tfFollowUpRef} className="mt-5 pt-5 border-t border-black/[0.08] space-y-3">
                             <p className="text-sm font-bold text-teal-800">
-                              أحسنت! المعنى المقترح خاطئ. اختر المعنى الصحيح الآن:
+                              ${T('أحسنت! المعنى المقترح خاطئ. اختر المعنى الصحيح الآن:')}
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               ${currentQuestion.correctionOptions.map((opt) => {
@@ -5136,7 +5152,7 @@
                               ${builtTokens.length === 0
                                 ? html`
                                     <span className="text-xs sm:text-sm text-slate-400 mx-auto">
-                                      اضغط على الكلمات بالأسفل لترتيب الجملة هنا...
+                                      ${T('اضغط على الكلمات بالأسفل لترتيب الجملة هنا...')}
                                     </span>
                                   `
                                 : builtTokens.map(
@@ -5148,7 +5164,7 @@
                                         onClick=${() => handleToggleToken(t)}
                                         style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm font-bold shadow-xs hover:opacity-90 transition-opacity disabled:opacity-80"
-                                        title="اضغط لإزالة الكلمة"
+                                        title=${T('اضغط لإزالة الكلمة')}
                                       >
                                         <span>${t.text}</span>
                                         ${selectedAnswer === null && html`<${X} className="w-3.5 h-3.5 opacity-90" />`}
@@ -5180,7 +5196,7 @@
                                           ? 'bg-teal-50 border-teal-500 text-teal-800 ring-1 ring-teal-300 shadow-xs'
                                           : 'bg-white border-black/[0.15] hover:border-teal-600 shadow-xs'
                                       }`}
-                                      title=${used ? 'اضغط لإلغاء التحديد' : 'اضغط لإضافة الكلمة'}
+                                      title=${used ? T('اضغط لإلغاء التحديد') : T('اضغط لإضافة الكلمة')}
                                     >
                                       <span>${t.text}</span>
                                     </button>
@@ -5200,7 +5216,7 @@
                                   style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                   className="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold disabled:opacity-40"
                                 >
-                                  <span>تحقق من الجملة</span>
+                                  <span>${T('تحقق من الجملة')}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -5209,7 +5225,7 @@
                                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.12] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
                                 >
                                   <${RotateCcw} className="w-3.5 h-3.5" />
-                                  <span>مسح الكل</span>
+                                  <span>${T('مسح الكل')}</span>
                                 </button>
                               </div>
                             `}
@@ -5233,8 +5249,8 @@
                                 value=${writingInput}
                                 onChange=${(e) => setWritingInput(e.target.value)}
                                 placeholder=${currentQuestion.item.articleKey
-                                  ? 'مثال: Apfel أو der Apfel...'
-                                  : 'اكتب الكلمة بالألمانية هنا...'}
+                                  ? T('مثال: Apfel أو der Apfel...')
+                                  : T('اكتب الكلمة بالألمانية هنا...')}
                                 className="w-full px-3.5 py-2.5 sm:py-3 rounded-2xl border-2 border-black/[0.14] bg-white text-lg sm:text-xl font-bold text-center text-slate-900 focus:outline-none focus:border-teal-600 disabled:bg-slate-50 disabled:text-slate-600"
                               />
                             </div>
@@ -5252,7 +5268,7 @@
                                       onClick=${() => handleInsertGermanChar(ch)}
                                       style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                                       className="min-w-[38px] sm:min-w-[42px] h-9 sm:h-10 px-2 rounded-xl border border-teal-200/80 text-base font-bold hover:bg-teal-100 active:scale-95 transition-all shadow-xs"
-                                      title=${`إدراج الحرف ${ch}`}
+                                      title=${T('إدراج الحرف {ch}', { ch })}
                                     >
                                       ${ch}
                                     </button>
@@ -5268,7 +5284,7 @@
                                   className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-40 whitespace-nowrap"
                                 >
                                   <${Keyboard} className="w-4 h-4 shrink-0" />
-                                  <span>تحقق</span>
+                                  <span>${T('تحقق')}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -5277,14 +5293,14 @@
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                   className="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-teal-100 disabled:opacity-40 whitespace-nowrap"
                                 >
-                                  تلميح
+                                  ${T('تلميح')}
                                 </button>
                                 <button
                                   type="button"
                                   onClick=${handleRevealWriting}
                                   className="px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-black/[0.12] bg-white text-slate-600 hover:bg-slate-50 whitespace-nowrap"
                                 >
-                                  إظهار الإجابة
+                                  ${T('إظهار الإجابة')}
                                 </button>
                               </div>
                             `}
@@ -5366,15 +5382,19 @@
                                 <span>
                                   ${isQuestionCorrect
                                     ? currentQuestion.type === 'truefalse'
-                                      ? `إجابة صحيحة! أحسنت (المعنى: ${currentQuestion.trueMeaning})`
-                                      : 'إجابة صحيحة! أحسنت'
+                                      ? T('إجابة صحيحة! أحسنت (المعنى: {m})', { m: currentQuestion.trueMeaning })
+                                      : T('إجابة صحيحة! أحسنت')
                                     : currentQuestion.type === 'truefalse'
-                                    ? `إجابة غير صحيحة — الصواب: ${currentQuestion.correctAnswer} (المعنى الصحيح: ${currentQuestion.trueMeaning})`
-                                    : `إجابة غير صحيحة — الصواب: ${
-                                        currentQuestion.type === 'sentence'
-                                          ? currentQuestion.correctSentence
-                                          : currentQuestion.correctAnswer
-                                      }`}
+                                    ? T('إجابة غير صحيحة — الصواب: {a} (المعنى الصحيح: {m})', {
+                                        a: T(currentQuestion.correctAnswer),
+                                        m: currentQuestion.trueMeaning,
+                                      })
+                                    : T('إجابة غير صحيحة — الصواب: {a}', {
+                                        a:
+                                          currentQuestion.type === 'sentence'
+                                            ? currentQuestion.correctSentence
+                                            : currentQuestion.correctAnswer,
+                                      })}
                                 </span>
                               </div>
 
@@ -5395,12 +5415,15 @@
                                   className="px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"
                                 >
                                   ${lastMistakeEvent.type === 'mastered'
-                                    ? '🎉 تم إتقان الكلمة وتخرجت من بنك الأخطاء!'
+                                    ? T('🎉 تم إتقان الكلمة وتخرجت من بنك الأخطاء!')
                                     : lastMistakeEvent.type === 'progress'
-                                    ? `✓ تقدم الإتقان: ${lastMistakeEvent.correctStreak}/${window.MistakeBank.MASTERY_STREAK_REQUIRED}`
+                                    ? T('✓ تقدم الإتقان: {a}/{b}', {
+                                        a: lastMistakeEvent.correctStreak,
+                                        b: window.MistakeBank.MASTERY_STREAK_REQUIRED,
+                                      })
                                     : lastMistakeEvent.type === 'added_double'
-                                    ? `📌 خطأ مزدوج — أُضيفتا لبنك الأخطاء (+ ${lastMistakeEvent.extraGerman})`
-                                    : `📌 أُضيفت لبنك الأخطاء (${lastMistakeEvent.wrongCount})`}
+                                    ? T('📌 خطأ مزدوج — أُضيفتا لبنك الأخطاء (+ {w})', { w: lastMistakeEvent.extraGerman })
+                                    : T('📌 أُضيفت لبنك الأخطاء ({n})', { n: lastMistakeEvent.wrongCount })}
                                 </span>
                               `}
                             </div>
@@ -5424,7 +5447,7 @@
                               ${(currentQuestion.type === 'listening' || currentQuestion.type === 'writing') &&
                               html`
                                 <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-50 border border-black/[0.08] px-3.5 py-2.5 rounded-xl">
-                                  <span className="text-xs font-bold text-slate-600">الكتابة الصحيحة بالألمانية:</span>
+                                  <span className="text-xs font-bold text-slate-600">${T('الكتابة الصحيحة بالألمانية:')}</span>
                                   <span dir="ltr" className="text-lg sm:text-xl font-bold text-slate-900">
                                     ${currentQuestion.item.articleKey
                                       ? `${currentQuestion.item.articleKey} `
@@ -5448,7 +5471,7 @@
                                 if (currentQuestion.type === 'truefalse') {
                                   if (currentQuestion.proposedItem) {
                                     pushExtra(
-                                      `أما المعنى المقترح «${currentQuestion.proposedItem.arabic}» فيقابله بالألمانية:`,
+                                      T('أما المعنى المقترح «{m}» فيقابله بالألمانية:', { m: currentQuestion.proposedItem.arabic }),
                                       currentQuestion.proposedItem,
                                       'ar-to-de'
                                     );
@@ -5461,7 +5484,7 @@
                                   ) {
                                     const chosenItem = currentQuestion.optionItemsByArabic[tfFollowUpAnswer];
                                     pushExtra(
-                                      `والمعنى الذي اخترته «${chosenItem.arabic}» يقابله بالألمانية:`,
+                                      T('والمعنى الذي اخترته «{m}» يقابله بالألمانية:', { m: chosenItem.arabic }),
                                       chosenItem,
                                       'ar-to-de'
                                     );
@@ -5474,7 +5497,7 @@
                                 ) {
                                   const chosenItem = currentQuestion.optionItemsByArabic[selectedAnswer];
                                   pushExtra(
-                                    `أما المعنى الذي اخترته «${chosenItem.arabic}» فيقابله بالألمانية:`,
+                                    T('أما المعنى الذي اخترته «{m}» فيقابله بالألمانية:', { m: chosenItem.arabic }),
                                     chosenItem,
                                     'ar-to-de'
                                   );
@@ -5485,9 +5508,9 @@
                                   );
                                   if (matchedItem) {
                                     pushExtra(
-                                      `للفائدة — الكلمة التي اخترتها «${
-                                        matchedItem.articleKey ? `${matchedItem.articleKey} ` : ''
-                                      }${matchedItem.german}» تعني بالعربية:`,
+                                      T('للفائدة — الكلمة التي اخترتها «{w}» تعني بالعربية:', {
+                                        w: `${matchedItem.articleKey ? `${matchedItem.articleKey} ` : ''}${matchedItem.german}`,
+                                      }),
                                       matchedItem,
                                       'de-to-ar'
                                     );
@@ -5593,10 +5616,10 @@
                                             }
                                             style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-black/[0.1] text-[11px] font-bold shrink-0"
-                                            title="استمع للنطق بالألمانية"
+                                            title=${T('استمع للنطق بالألمانية')}
                                           >
                                             <${Volume2} className="w-3.5 h-3.5" />
-                                            <span>استمع</span>
+                                            <span>${T('استمع')}</span>
                                           </button>
                                         </div>
                                       `
@@ -5622,8 +5645,10 @@
                                       style=${{ color: isDark ? '#7DD3FC' : '#1D4ED8' }}
                                     />
                                     <span className="text-slate-700 leading-relaxed">
-                                      <strong>القاعدة: </strong>
-                                      ${currentQuestion.conjugation.ruleAr}
+                                      <strong>${T('القاعدة: ')}</strong>
+                                      ${window.VerbConjugator && window.VerbConjugator.getLocalizedRule
+                                        ? window.VerbConjugator.getLocalizedRule(currentQuestion.conjugation, uiLang)
+                                        : currentQuestion.conjugation.ruleAr}
                                     </span>
                                   </div>
                                   ${renderConjugationMiniTable(
@@ -5638,7 +5663,7 @@
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <${Volume2} className="w-5 h-5 text-teal-700 shrink-0" />
                                   <span className="font-bold text-xs sm:text-sm text-teal-950">
-                                    النطق الصوتي النموذجي:
+                                    ${T('النطق الصوتي النموذجي:')}
                                   </span>
                                   <span dir="rtl" className="text-base sm:text-xl font-bold text-teal-900 tracking-wide">
                                     ${renderPhoneticText(currentQuestion.item.ipa)}
@@ -5664,7 +5689,7 @@
                                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-95 transition-opacity shrink-0"
                                 >
                                   <${Volume2} className="w-4 h-4" />
-                                  <span>استمع</span>
+                                  <span>${T('استمع')}</span>
                                 </button>
                               </div>
 
@@ -5689,7 +5714,7 @@
                                 if (matchedWords.length === 0) return null;
                                 return html`
                                   <div className="flex items-center flex-wrap gap-1.5 text-xs bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl">
-                                    <span className="font-bold text-slate-600 ml-1">مفردات داخل الجملة:</span>
+                                    <span className="font-bold text-slate-600 ml-1">${T('مفردات داخل الجملة:')}</span>
                                     <div dir="ltr" className="flex items-center flex-wrap gap-1.5">
                                       ${matchedWords.map((mw) => {
                                         const wKey = `fbword-${currentQuestion.id}-${mw.word.toLowerCase()}`;
@@ -5718,14 +5743,14 @@
                                   ${currentQuestion.item.sheetPron &&
                                   html`
                                     <span>
-                                      <strong>النطق في الورقة: </strong>
+                                      <strong>${T('النطق في الورقة: ')}</strong>
                                       ${currentQuestion.item.sheetPron}
                                     </span>
                                   `}
                                   ${currentQuestion.item.sheetMeaning &&
                                   html`
                                     <span>
-                                      <strong>المعنى في الورقة: </strong>
+                                      <strong>${T('المعنى في الورقة: ')}</strong>
                                       ${currentQuestion.item.sheetMeaning}
                                     </span>
                                   `}
@@ -5742,7 +5767,7 @@
                                       style=${{ color: fbTone.accentColor }}
                                     />
                                     <span>
-                                      <strong>ملاحظة المعلم: </strong>
+                                      <strong>${T('ملاحظة المعلم: ')}</strong>
                                       ${currentQuestion.item.notes}
                                     </span>
                                   </div>
@@ -5760,10 +5785,10 @@
                               onClick=${handlePrevQuestion}
                               style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                               className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-black/[0.08] text-xs sm:text-sm font-bold disabled:opacity-40 transition-opacity"
-                              title="العودة للسؤال السابق"
+                              title=${T('العودة للسؤال السابق')}
                             >
-                              <${ChevronRight} className="w-4 h-4" />
-                              <span>السؤال السابق</span>
+                              ${isRtl ? html`<${ChevronRight} className="w-4 h-4" />` : html`<${ChevronLeft} className="w-4 h-4" />`}
+                              <span>${T('السؤال السابق')}</span>
                             </button>
 
                             ${(selectedAnswer !== null || currentQuestionIndex < highestQuestionIndex) &&
@@ -5776,12 +5801,12 @@
                               >
                                 <span>
                                   ${quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
-                                    ? 'عرض النتيجة النهائية'
+                                    ? T('عرض النتيجة النهائية')
                                     : currentQuestionIndex < highestQuestionIndex
-                                    ? 'متابعة التالي'
-                                    : 'السؤال التالي'}
+                                    ? T('متابعة التالي')
+                                    : T('السؤال التالي')}
                                 </span>
-                                <${ChevronLeft} className="w-4 h-4" />
+                                ${isRtl ? html`<${ChevronLeft} className="w-4 h-4" />` : html`<${ChevronRight} className="w-4 h-4" />`}
                               </button>
                             `}
                           </div>
@@ -5798,10 +5823,10 @@
                           <${CheckCircle2} className="w-7 h-7" />
                         </div>
                         <h3 className="text-lg font-bold text-slate-900">
-                          لا توجد أخطاء نشطة للاختبار حالياً!
+                          ${T('لا توجد أخطاء نشطة للاختبار حالياً!')}
                         </h3>
                         <p className="text-sm text-slate-600 max-w-md mx-auto">
-                          أي سؤال تغلط فيه في الاختبار الشامل أو امتحان 25 سؤال (أو أي كلمة تضع عليها علامة 🚩 من التلخيص) هتظهر هنا تلقائياً لمراجعتها وإتقانها.
+                          ${T('أي سؤال تغلط فيه في الاختبار الشامل أو امتحان 25 سؤال (أو أي كلمة تضع عليها علامة 🚩 من التلخيص) هتظهر هنا تلقائياً لمراجعتها وإتقانها.')}
                         </p>
                         <button
                           type="button"
@@ -5809,7 +5834,7 @@
                           style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                           className="px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                         >
-                          ابدأ الاختبار الشامل
+                          ${T('ابدأ الاختبار الشامل')}
                         </button>
                       </div>
                     `
@@ -5817,7 +5842,7 @@
                       <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08] w-full max-w-4xl flex-1">
                         <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
                         <p className="text-slate-600 font-medium">
-                          لا توجد أسئلة مطابقة لهذا الفلتر. جرّب اختيار "كل الدروس" أو "اختبار شامل".
+                          ${T('لا توجد أسئلة مطابقة لهذا الفلتر. جرّب اختيار "كل الدروس" أو "اختبار شامل".')}
                         </p>
                       </div>
                     `}
@@ -5838,7 +5863,7 @@
                   className="rounded-2xl border border-amber-300/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="text-xs sm:text-sm font-semibold leading-relaxed">
-                    <span>☁️ فعّل الحفظ السحابي مرة واحدة عشان بنك الأخطاء والدرجات يتحفظوا في Google Sheet ويتزامنوا بين الآيفون واللابتوب:</span>
+                    <span>${T('☁️ فعّل الحفظ السحابي مرة واحدة عشان بنك الأخطاء والدرجات يتحفظوا في Google Sheet ويتزامنوا بين الآيفون واللابتوب:')}</span>
                     ${pinError && html`<div className="text-red-700 font-bold mt-1">${pinError}</div>`}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -5847,7 +5872,7 @@
                       inputMode="numeric"
                       value=${pinInput}
                       onChange=${(e) => setPinInput(e.target.value)}
-                      placeholder="الرمز السري (PIN)"
+                      placeholder=${T('الرمز السري (PIN)')}
                       className="w-36 px-3 py-1.5 rounded-xl border border-amber-400/70 bg-white text-slate-900 text-sm font-mono text-center"
                     />
                     <button
@@ -5856,7 +5881,7 @@
                       style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                       className="px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs disabled:opacity-50 whitespace-nowrap"
                     >
-                      ${pinBusy ? 'جاري التحقق...' : 'تفعيل الحفظ'}
+                      ${pinBusy ? T('جاري التحقق...') : T('تفعيل الحفظ')}
                     </button>
                   </div>
                 </form>
@@ -5866,7 +5891,7 @@
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-white rounded-2xl border border-black/[0.08] p-4 flex items-center justify-between shadow-xs">
                   <div>
-                    <div className="text-xs font-semibold text-slate-500">تحتاج مراجعة الآن</div>
+                    <div className="text-xs font-semibold text-slate-500">${T('تحتاج مراجعة الآن')}</div>
                     <div className="text-2xl font-bold font-mono mt-0.5" style=${{ color: THEME.accent }}>
                       ${activeMistakes.length}
                     </div>
@@ -5881,7 +5906,7 @@
 
                 <div className="bg-white rounded-2xl border border-black/[0.08] p-4 flex items-center justify-between shadow-xs">
                   <div>
-                    <div className="text-xs font-semibold text-slate-500">كلمات تم إتقانها (2/2)</div>
+                    <div className="text-xs font-semibold text-slate-500">${T('كلمات تم إتقانها (2/2)')}</div>
                     <div className="text-2xl font-bold font-mono mt-0.5" style=${{ color: THEME.primary }}>
                       ${masteredMistakes.length}
                     </div>
@@ -5899,9 +5924,9 @@
                   className="rounded-2xl border border-teal-200/70 p-4 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-teal-950">جاهز تتقن أخطاءك؟</div>
+                    <div className="text-xs font-bold text-teal-950">${T('جاهز تتقن أخطاءك؟')}</div>
                     <div className="text-[11px] text-slate-600 mt-0.5">
-                      جاوب صح مرتين متتاليتين لتتخرج الكلمة
+                      ${T('جاوب صح مرتين متتاليتين لتتخرج الكلمة')}
                     </div>
                   </div>
                   <button
@@ -5912,7 +5937,7 @@
                     className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:opacity-95 disabled:opacity-40 whitespace-nowrap shrink-0"
                   >
                     <${Play} className="w-3.5 h-3.5" />
-                    <span>اختبار أخطائي</span>
+                    <span>${T('اختبار أخطائي')}</span>
                   </button>
                 </div>
               </div>
@@ -5922,9 +5947,9 @@
                 <div className="flt-stick-inner flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
                   <div className="mobile-pill-strip">
                     ${[
-                      { id: 'active', label: `تحتاج مراجعة (${activeMistakes.length})` },
-                      { id: 'mastered', label: `تم إتقانها (${masteredMistakes.length})` },
-                      { id: 'all', label: `الكل (${mistakeEntries.length})` },
+                      { id: 'active', label: T('تحتاج مراجعة ({n})', { n: activeMistakes.length }) },
+                      { id: 'mastered', label: T('تم إتقانها ({n})', { n: masteredMistakes.length }) },
+                      { id: 'all', label: T('الكل ({n})', { n: mistakeEntries.length }) },
                     ].map(
                       (p) => html`
                         <button
@@ -5946,13 +5971,13 @@
 
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 sm:justify-end min-w-0">
                     <div className="relative flex-1 sm:max-w-[220px] min-w-0">
-                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <${Search} className=${`w-4 h-4 text-slate-400 absolute ${isRtl ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
                       <input
                         type="text"
                         value=${mistakeSearch}
                         onChange=${(e) => setMistakeSearch(e.target.value)}
-                        placeholder="ابحث في أخطائك..."
-                        className="w-full pr-9 pl-3 py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                        placeholder=${T('ابحث في أخطائك...')}
+                        className=${`w-full ${isRtl ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600`}
                       />
                     </div>
 
@@ -5962,7 +5987,7 @@
                         onChange=${(e) => setMistakeLessonFilter(e.target.value)}
                         className="px-2.5 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
                       >
-                        <option value="الكل">كل الدروس</option>
+                        <option value="الكل">${T('كل الدروس')}</option>
                         ${mistakeLessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                       </select>
 
@@ -5971,8 +5996,8 @@
                         onChange=${(e) => setMistakeSort(e.target.value)}
                         className="px-2.5 py-1.5 rounded-xl border border-black/[0.12] bg-white text-xs sm:text-sm font-medium"
                       >
-                        <option value="count">الأكثر تكراراً للخطأ</option>
-                        <option value="recent">الأحدث خطأً</option>
+                        <option value="count">${T('الأكثر تكراراً للخطأ')}</option>
+                        <option value="recent">${T('الأحدث خطأً')}</option>
                       </select>
                     </div>
                   </div>
@@ -5983,15 +6008,15 @@
               <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-teal-950">
                 <div className="truncate">
                   <span>
-                    بنك الأخطاء • ${mistakeStatusFilter === 'active'
-                      ? 'تحتاج مراجعة'
+                    ${T('بنك الأخطاء')} • ${mistakeStatusFilter === 'active'
+                      ? T('تحتاج مراجعة')
                       : mistakeStatusFilter === 'mastered'
-                      ? 'تم إتقانها'
-                      : 'الكل'}
+                      ? T('تم إتقانها')
+                      : T('الكل')}
                     ${mistakeLessonFilter !== 'الكل' ? ` • ${cleanLesson(mistakeLessonFilter)}` : ''}
                   </span>
                   <span className="mx-1.5 opacity-40">|</span>
-                  <span style=${{ color: THEME.primary }}>${filteredMistakes.length} كلمة</span>
+                  <span style=${{ color: THEME.primary }}>${T('{n} كلمة', { n: filteredMistakes.length })}</span>
                 </div>
                 ${masteredMistakes.length > 0 &&
                 html`
@@ -5999,11 +6024,11 @@
                     type="button"
                     onClick=${() => {
                       setMistakesMap((prev) => window.MistakeBank.clearMastered(prev));
-                      showToast('تم مسح الكلمات المتقنة من القائمة');
+                      showToast(T('تم مسح الكلمات المتقنة من القائمة'));
                     }}
                     className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
                   >
-                    مسح المتقنة (${masteredMistakes.length})
+                    ${T('مسح المتقنة ({n})', { n: masteredMistakes.length })}
                   </button>
                 `}
               </div>
@@ -6020,15 +6045,15 @@
                       </div>
                       <h3 className="text-lg font-bold text-slate-900">
                         ${mistakeEntries.length === 0
-                          ? 'بنك الأخطاء فارغ حالياً — بداية ممتازة!'
+                          ? T('بنك الأخطاء فارغ حالياً — بداية ممتازة!')
                           : mistakeStatusFilter === 'active'
-                          ? 'أحسنت! أتقنت كل أخطاءك النشطة 🎉'
-                          : 'لا توجد كلمات مطابقة لهذا الفلتر'}
+                          ? T('أحسنت! أتقنت كل أخطاءك النشطة 🎉')
+                          : T('لا توجد كلمات مطابقة لهذا الفلتر')}
                       </h3>
                       <p className="text-sm text-slate-600 max-w-md mx-auto">
                         ${mistakeEntries.length === 0
-                          ? 'أي سؤال تجاوب عليه خطأ في الاختبارات هيتسجل هنا تلقائياً، وتقدر كمان تضيف أي كلمة صعبة من تبويب "التلخيص والمراجعة" بضغطة على أيقونة العلم 🚩.'
-                          : 'واصل التدريب في الاختبارات التفاعلية أو راجع الكلمات المتقنة.'}
+                          ? T('أي سؤال تجاوب عليه خطأ في الاختبارات هيتسجل هنا تلقائياً، وتقدر كمان تضيف أي كلمة صعبة من تبويب "التلخيص والمراجعة" بضغطة على أيقونة العلم 🚩.')
+                          : T('واصل التدريب في الاختبارات التفاعلية أو راجع الكلمات المتقنة.')}
                       </p>
                       <div className="pt-1">
                         <button
@@ -6040,7 +6065,7 @@
                           style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                           className="px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                         >
-                          الانتقال للاختبارات التفاعلية
+                          ${T('الانتقال للاختبارات التفاعلية')}
                         </button>
                       </div>
                     </div>
@@ -6067,11 +6092,15 @@
                                   }
                                   className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
                                 >
-                                  ${m.mastered ? '✓ تم إتقانها' : `أخطأت فيها ${m.wrongCount} ${m.wrongCount === 1 ? 'مرة' : 'مرات'}`}
+                                  ${m.mastered
+                                    ? T('✓ تم إتقانها')
+                                    : m.wrongCount === 1
+                                    ? T('أخطأت فيها مرة')
+                                    : T('أخطأت فيها {n} مرات', { n: m.wrongCount })}
                                 </span>
 
                                 <!-- Mastery 2-step dots -->
-                                <div className="flex items-center gap-1" title=${`إتقان: ${progress} من ${req}`}>
+                                <div className="flex items-center gap-1" title=${T('إتقان: {a} من {b}', { a: progress, b: req })}>
                                   ${Array.from({ length: req }).map(
                                     (_, i) => html`
                                       <span
@@ -6097,7 +6126,7 @@
                                   }
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                   className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
-                                  title="استماع للنطق بالألمانية"
+                                  title=${T('استماع للنطق بالألمانية')}
                                 >
                                   <${Volume2} className="w-4 h-4" />
                                 </button>
@@ -6143,7 +6172,7 @@
                                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                                         className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
                                       >
-                                        ${window.MistakeBank.QUESTION_TYPE_LABELS[t] || t}
+                                        ${T(window.MistakeBank.QUESTION_TYPE_LABELS[t] || t)}
                                       </span>
                                     `
                                   )}
@@ -6172,7 +6201,7 @@
                                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold hover:bg-teal-100 transition-colors"
                                   >
-                                    اختبرني
+                                    ${T('اختبرني')}
                                   </button>
                                 `}
                                 ${m.mastered
@@ -6181,11 +6210,11 @@
                                         type="button"
                                         onClick=${() => {
                                           setMistakesMap((prev) => window.MistakeBank.reopenMistake(prev, m.key));
-                                          showToast('أُعيدت الكلمة للمراجعة');
+                                          showToast(T('أُعيدت الكلمة للمراجعة'));
                                         }}
                                         className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
                                       >
-                                        إعادة للمراجعة
+                                        ${T('إعادة للمراجعة')}
                                       </button>
                                     `
                                   : currentQuestion.type === 'conjugation'
@@ -6247,7 +6276,7 @@
                                         type="button"
                                         onClick=${() => {
                                           setMistakesMap((prev) => window.MistakeBank.markMastered(prev, m.key));
-                                          showToast('تم تعليم الكلمة كمتقنة ✓');
+                                          showToast(T('تم تعليم الكلمة كمتقنة ✓'));
                                         }}
                                         style=${{
                                           backgroundColor: THEME.status.success.bg,
@@ -6255,17 +6284,17 @@
                                         }}
                                         className="px-2.5 py-1 rounded-lg text-[11px] font-bold hover:opacity-90"
                                       >
-                                        أتقنتها ✓
+                                        ${T('أتقنتها ✓')}
                                       </button>
                                     `}
                                 <button
                                   type="button"
                                   onClick=${() => {
                                     setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, m.key));
-                                    showToast('تمت الإزالة من بنك الأخطاء');
+                                    showToast(T('تمت الإزالة من بنك الأخطاء'));
                                   }}
                                   className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
-                                  title="حذف من بنك الأخطاء"
+                                  title=${T('حذف من بنك الأخطاء')}
                                 >
                                   <${Trash2} className="w-3.5 h-3.5" />
                                 </button>
@@ -6292,13 +6321,13 @@
                 >
                   <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
                     <div className="relative flex-1 min-w-0 sm:max-w-xs">
-                      <${Search} className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+                      <${Search} className=${`w-4 h-4 text-slate-400 absolute ${isRtl ? 'right-2.5' : 'left-2.5'} top-1/2 -translate-y-1/2`} />
                       <input
                         type="text"
                         value=${searchQuery}
                         onChange=${(e) => setSearchQuery(e.target.value)}
-                        placeholder="ابحث بالألمانية أو العربية أو الإنجليزية..."
-                        className="w-full pr-8 pl-2.5 py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                        placeholder=${T('ابحث بالألمانية أو العربية أو الإنجليزية...')}
+                        className=${`w-full ${isRtl ? 'pr-8 pl-2.5' : 'pl-8 pr-2.5'} py-1.5 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600`}
                       />
                     </div>
 
@@ -6310,12 +6339,12 @@
                       }}
                       style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                       className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                      title=${summaryViewMode === 'cards' ? 'التبديل لوضع القائمة السريعة' : 'التبديل لوضع البطاقات'}
+                      title=${summaryViewMode === 'cards' ? T('التبديل لوضع القائمة السريعة') : T('التبديل لوضع البطاقات')}
                     >
                       ${summaryViewMode === 'cards'
                         ? html`<${List} className="w-3.5 h-3.5" />`
                         : html`<${LayoutGrid} className="w-3.5 h-3.5" />`}
-                      <span>${summaryViewMode === 'cards' ? 'قائمة' : 'بطاقات'}</span>
+                      <span>${summaryViewMode === 'cards' ? T('قائمة') : T('بطاقات')}</span>
                     </button>
 
                     <button
@@ -6332,13 +6361,13 @@
                       className="flex sm:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
                     >
                       ${flashcardMode ? html`<${EyeOff} className="w-3.5 h-3.5" />` : html`<${Eye} className="w-3.5 h-3.5" />`}
-                      <span>مراجعة</span>
+                      <span>${T('مراجعة')}</span>
                     </button>
                   </div>
 
                   <div className="flt-controls-row flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
                     <${MultiSelectDropdown}
-                      allLabel=${`كل الدروس (${availableLessons.length})`}
+                      allLabel=${T('كل الدروس ({n})', { n: availableLessons.length })}
                       selected=${selectedLesson}
                       options=${availableLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${setSelectedLesson}
@@ -6347,7 +6376,7 @@
                     />
 
                     <${MultiSelectDropdown}
-                      allLabel=${`كل التصنيفات (${availableCategories.length})`}
+                      allLabel=${T('كل التصنيفات ({n})', { n: availableCategories.length })}
                       selected=${selectedCategory}
                       options=${availableCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
                       onChange=${setSelectedCategory}
@@ -6356,9 +6385,9 @@
                     />
 
                     <${MultiSelectDropdown}
-                      allLabel=${`كل الأدوات (${availableArticles.length})`}
+                      allLabel=${T('كل الأدوات ({n})', { n: availableArticles.length })}
                       selected=${selectedArticleFilter}
-                      options=${availableArticles.map((a) => ({ value: a.id, label: a.label, count: a.total }))}
+                      options=${availableArticles.map((a) => ({ value: a.id, label: T(a.label), count: a.total }))}
                       onChange=${setSelectedArticleFilter}
                       theme=${THEME}
                       isDark=${isDark}
@@ -6374,7 +6403,7 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex sm:hidden items-center px-2.5 py-1 rounded-xl text-xs font-mono font-bold whitespace-nowrap shrink-0"
-                      title="إظهار أو إخفاء الترجمة الإنجليزية"
+                      title=${T('إظهار أو إخفاء الترجمة الإنجليزية')}
                     >
                       EN
                     </button>
@@ -6387,10 +6416,10 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex sm:hidden items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
-                      title="إظهار أو إخفاء التصنيف والدرس على البطاقات"
+                      title=${T('إظهار أو إخفاء التصنيف والدرس على البطاقات')}
                     >
                       <${Layers} className="w-3.5 h-3.5" />
-                      <span>التصنيفات</span>
+                      <span>${T('التصنيفات')}</span>
                     </button>
                     <button
                       type="button"
@@ -6404,10 +6433,10 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex sm:hidden items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
-                      title="إظهار أو إخفاء الملاحظات في كل البطاقات"
+                      title=${T('إظهار أو إخفاء الملاحظات في كل البطاقات')}
                     >
                       <${BookOpen} className="w-3.5 h-3.5" />
-                      <span>ملاحظات</span>
+                      <span>${T('ملاحظات')}</span>
                     </button>
                   </div>
 
@@ -6426,10 +6455,10 @@
                             : { color: THEME.fg }
                         }
                         className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
-                        title="عرض البطاقات المريحة (3-4 في الصف)"
+                        title=${T('عرض البطاقات المريحة (3-4 في الصف)')}
                       >
                         <${LayoutGrid} className="w-3.5 h-3.5" />
-                        <span>بطاقات</span>
+                        <span>${T('بطاقات')}</span>
                       </button>
                       <button
                         type="button"
@@ -6443,10 +6472,10 @@
                             : { color: THEME.fg }
                         }
                         className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
-                        title="عرض القائمة السريعة (سطر لكل كلمة)"
+                        title=${T('عرض القائمة السريعة (سطر لكل كلمة)')}
                       >
                         <${List} className="w-3.5 h-3.5" />
-                        <span>قائمة</span>
+                        <span>${T('قائمة')}</span>
                       </button>
                     </div>
 
@@ -6459,7 +6488,7 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex items-center px-2.5 py-1.5 rounded-xl text-xs font-mono font-bold transition-colors whitespace-nowrap"
-                      title="إظهار أو إخفاء الترجمة الإنجليزية (EN)"
+                      title=${T('إظهار أو إخفاء الترجمة الإنجليزية (EN)')}
                     >
                       EN
                     </button>
@@ -6473,10 +6502,10 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
-                      title="إظهار أو إخفاء وسوم التصنيف والدرس على البطاقات والصفوف"
+                      title=${T('إظهار أو إخفاء وسوم التصنيف والدرس على البطاقات والصفوف')}
                     >
                       <${Layers} className="w-3.5 h-3.5" />
-                      <span>التصنيفات</span>
+                      <span>${T('التصنيفات')}</span>
                     </button>
 
                     <button
@@ -6491,10 +6520,10 @@
                           : { backgroundColor: THEME.lane, color: THEME.fg }
                       }
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
-                      title="عرض الملاحظات وتفاصيل الورقة داخل كل البطاقات"
+                      title=${T('عرض الملاحظات وتفاصيل الورقة داخل كل البطاقات')}
                     >
                       <${BookOpen} className="w-3.5 h-3.5" />
-                      <span>${showAllCardDetails ? 'إخفاء الملاحظات' : 'الملاحظات'}</span>
+                      <span>${showAllCardDetails ? T('إخفاء الملاحظات') : T('الملاحظات')}</span>
                     </button>
 
                     <button
@@ -6511,7 +6540,7 @@
                       className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                     >
                       ${flashcardMode ? html`<${EyeOff} className="w-3.5 h-3.5" />` : html`<${Eye} className="w-3.5 h-3.5" />`}
-                      <span>مراجعة سريعة</span>
+                      <span>${T('مراجعة سريعة')}</span>
                     </button>
                   </div>
                 </div>
@@ -6527,8 +6556,8 @@
                   <div className="truncate text-teal-950 flex items-center gap-1.5 min-w-0">
                     <span className="truncate">${summaryContextLabel}</span>
                     <span className="opacity-40 shrink-0">|</span>
-                    <span style=${{ color: THEME.primary }} className="shrink-0">${filteredItems.length} بطاقة</span>
-                    ${flashcardMode && html`<span className="mr-1 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] shrink-0">مراجعة سريعة</span>`}
+                    <span style=${{ color: THEME.primary }} className="shrink-0">${T('{n} بطاقة', { n: filteredItems.length })}</span>
+                    ${flashcardMode && html`<span className="mr-1 px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] shrink-0">${T('مراجعة سريعة')}</span>`}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     ${selectedLesson.length === 1 &&
@@ -6544,11 +6573,11 @@
                           onClick=${() => openVideoAtLesson(rawL)}
                           style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shadow-xs hover:opacity-95 whitespace-nowrap"
-                          title=${`فتح فيديو "${linkedVid.title}" على بداية ${cleanLesson(rawL)}`}
+                          title=${T('فتح فيديو "{t}" على بداية {l}', { t: linkedVid.title, l: cleanLesson(rawL) })}
                         >
                           <${Play} className="w-3 h-3" />
                           <span>
-                            شاهد في الفيديو${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
+                            ${T('شاهد في الفيديو')}${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}
                           </span>
                         </button>
                       `;
@@ -6565,7 +6594,7 @@
                         }}
                         className="text-teal-800 hover:underline whitespace-nowrap shrink-0"
                       >
-                        مسح الفلاتر
+                        ${T('مسح الفلاتر')}
                       </button>
                     `}
                   </div>
@@ -6582,7 +6611,7 @@
                         showEnglish ? 'w-[28%] min-w-[160px] lg:min-w-[215px]' : 'w-[33%] min-w-[175px] lg:min-w-[225px]'
                       } shrink-0 text-left py-1.5 px-2 pl-10`}
                     >
-                      الألمانية (Wort)
+                      ${T('الألمانية (Wort)')}
                     </div>
                     ${showEnglish &&
                     html`
@@ -6596,10 +6625,10 @@
                         showEnglish ? 'w-[23%] min-w-[130px] lg:min-w-[160px]' : 'w-[27%] min-w-[140px] lg:min-w-[175px]'
                       } shrink-0 text-right py-1.5 px-3`}
                     >
-                      النطق الصوتي
+                      ${T('النطق الصوتي')}
                     </div>
                     <div dir="rtl" className="vocab-col-sep flex-1 min-w-0 text-right py-1.5 px-3">
-                      المعنى بالعربية
+                      ${T('المعنى بالعربية')}
                     </div>
                   </div>
                 `}
@@ -6648,7 +6677,7 @@
                                     }
                                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                     className="p-1.5 rounded-lg hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
-                                    title="استماع للنطق بالألمانية"
+                                    title=${T('استماع للنطق بالألمانية')}
                                   >
                                     <${Volume2} className="w-3.5 h-3.5" />
                                   </button>
@@ -6681,12 +6710,12 @@
                                     onClick=${() => {
                                       if (isFlagged) {
                                         setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
-                                        showToast('تمت الإزالة من بنك الأخطاء');
+                                        showToast(T('تمت الإزالة من بنك الأخطاء'));
                                       } else {
                                         const res = window.MistakeBank.addManualMistake(mistakesMap, it);
                                         if (res.added) {
                                           setMistakesMap(res.nextMap);
-                                          showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                          showToast(T('أُضيفت الكلمة لبنك الأخطاء 🚩'));
                                         }
                                       }
                                     }}
@@ -6696,7 +6725,7 @@
                                         : undefined
                                     }
                                     className="p-1 rounded-lg text-slate-400"
-                                    title=${isFlagged ? 'في بنك الأخطاء' : 'إضافة لبنك الأخطاء'}
+                                    title=${isFlagged ? T('في بنك الأخطاء') : T('إضافة لبنك الأخطاء')}
                                   >
                                     <${Flag} className="w-3.5 h-3.5" />
                                   </button>
@@ -6704,7 +6733,7 @@
                                     type="button"
                                     onClick=${() => openEditDrawer(it)}
                                     className="p-1 rounded-lg text-slate-500"
-                                    title="تعديل"
+                                    title=${T('تعديل')}
                                   >
                                     <${Pencil} className="w-3.5 h-3.5" />
                                   </button>
@@ -6859,7 +6888,7 @@
                                                   type="button"
                                                   onClick=${() => setActiveNotePopover(null)}
                                                   className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
-                                                  title="إغلاق"
+                                                  title=${T('إغلاق')}
                                                 >
                                                   <${X} className="w-3.5 h-3.5" />
                                                 </button>
@@ -6873,8 +6902,8 @@
                                                   style=${{ backgroundColor: THEME.lane }}
                                                   className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
                                                 >
-                                                  ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
-                                                  ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                                  ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                                  ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
                                                 </div>
                                               `}
                                             </div>
@@ -6965,7 +6994,7 @@
                                                     type="button"
                                                     onClick=${() => setActiveNotePopover(null)}
                                                     className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
-                                                    title="إغلاق"
+                                                    title=${T('إغلاق')}
                                                   >
                                                     <${X} className="w-3.5 h-3.5" />
                                                   </button>
@@ -6993,44 +7022,44 @@
                                             type="button"
                                             onClick=${() => {
                                               if (isFlagged) {
-                                                setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
-                                                showToast('تمت الإزالة من بنك الأخطاء');
-                                              } else {
-                                                const res = window.MistakeBank.addManualMistake(mistakesMap, it);
-                                                if (res.added) {
-                                                  setMistakesMap(res.nextMap);
-                                                  showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
-                                                }
-                                              }
-                                            }}
-                                            style=${
-                                              isFlagged
-                                                ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
-                                                : undefined
-                                            }
-                                            className=${`p-1 rounded-lg transition-colors ${
-                                              isFlagged
-                                                ? 'opacity-100'
-                                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
-                                            }`}
-                                            title=${isFlagged ? 'في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء'}
-                                          >
-                                            <${Flag} className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick=${() => openEditDrawer(it)}
-                                            className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
-                                            title="تعديل"
-                                          >
-                                            <${Pencil} className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick=${() => handleDeleteItem(it)}
-                                            className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
-                                            title="حذف"
-                                          >
+                                        setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
+                                        showToast(T('تمت الإزالة من بنك الأخطاء'));
+                                      } else {
+                                        const res = window.MistakeBank.addManualMistake(mistakesMap, it);
+                                        if (res.added) {
+                                          setMistakesMap(res.nextMap);
+                                          showToast(T('أُضيفت الكلمة لبنك الأخطاء 🚩'));
+                                        }
+                                      }
+                                    }}
+                                    style=${
+                                      isFlagged
+                                        ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                                        : undefined
+                                    }
+                                    className=${`p-1 rounded-lg transition-colors ${
+                                      isFlagged
+                                        ? 'opacity-100'
+                                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
+                                    }`}
+                                    title=${isFlagged ? T('في بنك الأخطاء (اضغط للإزالة)') : T('إضافة لبنك الأخطاء')}
+                                  >
+                                    <${Flag} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => openEditDrawer(it)}
+                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
+                                    title=${T('تعديل')}
+                                  >
+                                    <${Pencil} className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick=${() => handleDeleteItem(it)}
+                                    className="p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
+                                    title=${T('حذف')}
+                                  >
                                             <${Trash2} className="w-3.5 h-3.5" />
                                           </button>
                                         </div>
@@ -7099,7 +7128,7 @@
                                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                         className="px-4 py-1.5 rounded-xl text-xs font-bold"
                                       >
-                                        اضغط لإظهار المعنى والنطق
+                                        ${T('اضغط لإظهار المعنى والنطق')}
                                       </button>
                                     </div>
                                   `}
@@ -7111,8 +7140,8 @@
                             html`
                               <div dir="rtl" className="mt-2 sm:mt-0 sm:px-3 sm:pb-2.5 pt-1.5 border-t border-black/[0.06] text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1 text-right">
                                 ${it.notes && html`<span className="font-medium text-slate-800">${it.notes}</span>`}
-                                ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
-                                ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
                               </div>
                             `}
                           </div>
@@ -7180,7 +7209,7 @@
                             }
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                             className="p-1.5 rounded-xl hover:bg-teal-100 transition-colors shrink-0 mt-0.5"
-                            title="استماع للنطق بالألمانية"
+                            title=${T('استماع للنطق بالألمانية')}
                           >
                             <${Volume2} className="w-4 h-4" />
                           </button>
@@ -7211,12 +7240,12 @@
                             onClick=${() => {
                               if (isFlagged) {
                                 setMistakesMap((prev) => window.MistakeBank.removeMistake(prev, mKey));
-                                showToast('تمت الإزالة من بنك الأخطاء');
+                                showToast(T('تمت الإزالة من بنك الأخطاء'));
                               } else {
                                 const res = window.MistakeBank.addManualMistake(mistakesMap, it);
                                 if (res.added) {
                                   setMistakesMap(res.nextMap);
-                                  showToast('أُضيفت الكلمة لبنك الأخطاء 🚩');
+                                  showToast(T('أُضيفت الكلمة لبنك الأخطاء 🚩'));
                                 }
                               }
                             }}
@@ -7230,7 +7259,7 @@
                                 ? 'opacity-100'
                                 : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-pink-50 text-slate-400 hover:text-pink-700'
                             }`}
-                            title=${isFlagged ? 'موجودة في بنك الأخطاء (اضغط للإزالة)' : 'إضافة لبنك الأخطاء للمراجعة'}
+                            title=${isFlagged ? T('موجودة في بنك الأخطاء (اضغط للإزالة)') : T('إضافة لبنك الأخطاء للمراجعة')}
                           >
                             <${Flag} className="w-3.5 h-3.5" />
                           </button>
@@ -7238,7 +7267,7 @@
                             type="button"
                             onClick=${() => openEditDrawer(it)}
                             className="p-1 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-slate-100 text-slate-500 transition-opacity"
-                            title="تعديل"
+                            title=${T('تعديل')}
                           >
                             <${Pencil} className="w-3.5 h-3.5" />
                           </button>
@@ -7246,7 +7275,7 @@
                             type="button"
                             onClick=${() => handleDeleteItem(it)}
                             className="p-1 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 hover:bg-red-50 text-red-500 transition-opacity"
-                            title="حذف"
+                            title=${T('حذف')}
                           >
                             <${Trash2} className="w-3.5 h-3.5" />
                           </button>
@@ -7323,7 +7352,7 @@
                                             type="button"
                                             onClick=${() => setActiveNotePopover(null)}
                                             className="p-0.5 rounded-md hover:bg-slate-100 text-slate-400 shrink-0"
-                                            title="إغلاق"
+                                            title=${T('إغلاق')}
                                           >
                                             <${X} className="w-3.5 h-3.5" />
                                           </button>
@@ -7344,8 +7373,8 @@
                                             style=${{ backgroundColor: THEME.lane }}
                                             className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
                                           >
-                                            ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
-                                            ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                            ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                            ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
                                           </div>
                                         `}
                                       </div>
@@ -7377,8 +7406,8 @@
                                   ${(it.sheetPron || it.sheetMeaning) &&
                                   html`
                                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                                      ${it.sheetPron && html`<span>نطق الورقة: ${it.sheetPron}</span>`}
-                                      ${it.sheetMeaning && html`<span>معنى الورقة: ${it.sheetMeaning}</span>`}
+                                      ${it.sheetPron && html`<span>${T('نطق الورقة:')} ${it.sheetPron}</span>`}
+                                      ${it.sheetMeaning && html`<span>${T('معنى الورقة:')} ${it.sheetMeaning}</span>`}
                                     </div>
                                   `}
                                 </div>
@@ -7392,7 +7421,7 @@
                               style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                               className="w-full py-2 rounded-xl text-xs font-bold mt-0.5"
                             >
-                              اضغط لإظهار المعنى والنطق
+                              ${T('اضغط لإظهار المعنى والنطق')}
                             </button>
                           `}
                     </div>
@@ -7412,33 +7441,33 @@
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">سلسلة المذاكرة</span>
+                    <span className="text-xs font-semibold text-slate-500">${T('سلسلة المذاكرة')}</span>
                     <${Flame} className="w-5 h-5" style=${{ color: THEME.accent }} />
                   </div>
                   <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.accent }}>
-                    ${analytics.dailyStreak} <span className="text-sm font-sans font-semibold text-slate-500">يوم</span>
+                    ${analytics.dailyStreak} <span className="text-sm font-sans font-semibold text-slate-500">${T('يوم')}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    اليوم: ${analytics.todayAnswered} سؤال • الأطول: ${analytics.bestStreak}
+                    ${T('اليوم: {a} سؤال • الأطول: {b}', { a: analytics.todayAnswered, b: analytics.bestStreak })}
                   </div>
                 </div>
 
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">دقة الإجابات</span>
+                    <span className="text-xs font-semibold text-slate-500">${T('دقة الإجابات')}</span>
                     <${CheckCircle2} className="w-5 h-5" style=${{ color: THEME.primary }} />
                   </div>
                   <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
                     ${analytics.overallAccuracy}%
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    ${analytics.totalCorrect} صحيح من ${analytics.totalAnswered} سؤال
+                    ${T('{a} صحيح من {b} سؤال', { a: analytics.totalCorrect, b: analytics.totalAnswered })}
                   </div>
                 </div>
 
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">تغطية المنهج</span>
+                    <span className="text-xs font-semibold text-slate-500">${T('تغطية المنهج')}</span>
                     <${BookOpen} className="w-5 h-5" style=${{ color: THEME.primary }} />
                   </div>
                   <div className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
@@ -7451,13 +7480,13 @@
                     />
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    ${analytics.practicedUnique} / ${items.length} مفردة تم التدرب عليها
+                    ${T('{a} / {b} مفردة تم التدرب عليها', { a: analytics.practicedUnique, b: items.length })}
                   </div>
                 </div>
 
                 <div className="app-card bg-white rounded-2xl border p-4 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">امتحانات 25 سؤال</span>
+                    <span className="text-xs font-semibold text-slate-500">${T('امتحانات 25 سؤال')}</span>
                     <${Trophy} className="w-5 h-5" style=${{ color: THEME.accent }} />
                   </div>
                   <div className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
@@ -7465,8 +7494,8 @@
                   </div>
                   <div className="text-[11px] text-slate-500">
                     ${examHistory.length > 0
-                      ? `${examHistory.length} امتحان • الأعلى: ${analytics.examBest}%`
-                      : 'لم تكتمل امتحانات بعد'}
+                      ? T('{a} امتحان • الأعلى: {b}%', { a: examHistory.length, b: analytics.examBest })
+                      : T('لم تكتمل امتحانات بعد')}
                   </div>
                 </div>
               </div>
@@ -7476,9 +7505,9 @@
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <${BarChart3} className="w-5 h-5" style=${{ color: THEME.primary }} />
-                    <h2 className="text-base font-bold text-slate-900">نشاطك خلال آخر 7 أيام</h2>
+                    <h2 className="text-base font-bold text-slate-900">${T('نشاطك خلال آخر 7 أيام')}</h2>
                   </div>
-                  <span className="text-xs font-semibold text-slate-500">عدد الأسئلة المجابة يومياً</span>
+                  <span className="text-xs font-semibold text-slate-500">${T('عدد الأسئلة المجابة يومياً')}</span>
                 </div>
 
                 ${(() => {
@@ -7504,7 +7533,7 @@
                                       : THEME.lane,
                                 }}
                                 className="w-full rounded-t-xl transition-all"
-                                title=${`${d.label}: ${d.answered} سؤال (${d.correct} صحيح)`}
+                                title=${T('{l}: {a} سؤال ({c} صحيح)', { l: d.label, a: d.answered, c: d.correct })}
                               />
                             </div>
                             <span
@@ -7528,7 +7557,7 @@
                 <div className="bg-white rounded-2xl border border-black/[0.08] p-4 sm:p-5 shadow-xs space-y-3">
                   <div className="flex items-center gap-2">
                     <${Target} className="w-5 h-5" style=${{ color: THEME.accent }} />
-                    <h2 className="text-base font-bold text-slate-900">تصنيفات تحتاج تركيزك</h2>
+                    <h2 className="text-base font-bold text-slate-900">${T('تصنيفات تحتاج تركيزك')}</h2>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     ${analytics.weakCategories.map(
@@ -7541,7 +7570,7 @@
                           <div className="min-w-0">
                             <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">${c.name}</div>
                             <div className="text-[11px] text-slate-600 mt-0.5">
-                              ${c.mistakes > 0 ? `${c.mistakes} أخطاء نشطة` : `دقة ${c.accPct}%`} • ${c.total} كلمة
+                              ${c.mistakes > 0 ? T('{n} أخطاء نشطة', { n: c.mistakes }) : T('دقة {n}%', { n: c.accPct })} • ${T('{n} كلمة', { n: c.total })}
                             </div>
                           </div>
                           <button
@@ -7550,7 +7579,7 @@
                             style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                             className="px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 hover:opacity-95"
                           >
-                            تدرب
+                            ${T('تدرب')}
                           </button>
                         </div>
                       `
@@ -7563,9 +7592,9 @@
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                    تقدمك في الدروس (${analytics.lessonStats.length})
+                    ${T('تقدمك في الدروس ({n})', { n: analytics.lessonStats.length })}
                   </h2>
-                  <span className="text-xs text-slate-500">اضغط "اختبر" للتدرب على أي درس مباشرة</span>
+                  <span className="text-xs text-slate-500">${T('اضغط "اختبر" للتدرب على أي درس مباشرة')}</span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -7586,14 +7615,14 @@
                                 style=${{ backgroundColor: THEME.status.danger.bg, color: THEME.status.danger.fg }}
                                 className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0"
                               >
-                                ${ls.mistakes} أخطاء
+                                ${T('{n} أخطاء', { n: ls.mistakes })}
                               </span>
                             `}
                           </div>
 
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-xs text-slate-600">
-                              <span>المتدرَّب عليها: ${ls.practiced} / ${ls.total}</span>
+                              <span>${T('المتدرَّب عليها: {a} / {b}', { a: ls.practiced, b: ls.total })}</span>
                               <span className="font-mono font-bold" style=${{ color: THEME.primary }}>
                                 ${ls.coveragePct}%
                               </span>
@@ -7609,7 +7638,7 @@
 
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-black/[0.06] text-xs">
                           <span className="text-slate-500 truncate">
-                            ${ls.accPct !== null ? `الدقة: ${ls.accPct}%` : 'لم يُختبر بعد'}
+                            ${ls.accPct !== null ? T('الدقة: {n}%', { n: ls.accPct }) : T('لم يُختبر بعد')}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             ${(() => {
@@ -7622,10 +7651,10 @@
                                   onClick=${() => openVideoAtLesson(ls.name)}
                                   style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
-                                  title=${`مشاهدة ${cleanLesson(ls.name)} في الفيديو${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}`}
+                                  title=${`${T('مشاهدة {l} في الفيديو', { l: cleanLesson(ls.name) })}${lMeta.startLabel ? ` (${lMeta.startLabel})` : ''}`}
                                 >
                                   <${Play} className="w-3 h-3" style=${{ color: THEME.primary }} />
-                                  <span>فيديو</span>
+                                  <span>${T('فيديو')}</span>
                                 </button>
                               `;
                             })()}
@@ -7635,7 +7664,7 @@
                               style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                               className="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
                             >
-                              اختبر هذا الدرس
+                              ${T('اختبر هذا الدرس')}
                             </button>
                           </div>
                         </div>
@@ -7656,13 +7685,13 @@
                 <div className="flt-stick-inner flex flex-wrap items-center justify-between gap-2.5 bg-white p-3.5 rounded-2xl border border-black/[0.08] shadow-xs">
                   <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                     <div className="relative min-w-[180px] flex-1 max-w-sm">
-                      <${Search} className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <${Search} className=${`w-4 h-4 text-slate-400 absolute ${isRtl ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
                       <input
                         type="text"
                         value=${phoneticsSearch}
                         onChange=${(e) => setPhoneticsSearch(e.target.value)}
-                        placeholder="ابحث عن حرف أو تركيب أو قاعدة..."
-                        className="w-full pr-9 pl-3 py-2 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600"
+                        placeholder=${T('ابحث عن حرف أو تركيب أو قاعدة...')}
+                        className=${`w-full ${isRtl ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 rounded-xl border border-black/[0.12] text-sm focus:outline-none focus:border-teal-600`}
                       />
                     </div>
 
@@ -7680,7 +7709,7 @@
                             }
                             className="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                           >
-                            <span>${sec}</span>
+                            <span>${sec === 'الكل' ? T('الكل') : sec}</span>
                           </button>
                         `
                       )}
@@ -7688,22 +7717,22 @@
                   </div>
 
                   <span className="text-xs font-semibold text-slate-500">
-                    النتائج: ${filteredPhonetics.length}
+                    ${T('النتائج: {n}', { n: filteredPhonetics.length })}
                   </span>
                 </div>
               </div>
 
               <!-- Reading Context Layer -->
               <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-teal-950">
-                <span>الحروف والتراكيب الصوتية • ${phoneticsSection}</span>
-                <span style=${{ color: THEME.primary }}>${filteredPhonetics.length} عنصر</span>
+                <span>${T('الحروف والتراكيب الصوتية')} • ${phoneticsSection === 'الكل' ? T('الكل') : phoneticsSection}</span>
+                <span style=${{ color: THEME.primary }}>${T('{n} عنصر', { n: filteredPhonetics.length })}</span>
               </div>
 
               ${filteredPhonetics.length === 0
                 ? html`
                     <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08]">
                       <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
-                      <p className="text-slate-600 font-medium">لا توجد حروف أو تراكيب صوتية مطابقة للبحث.</p>
+                      <p className="text-slate-600 font-medium">${T('لا توجد حروف أو تراكيب صوتية مطابقة للبحث.')}</p>
                     </div>
                   `
                 : html`
@@ -7742,7 +7771,7 @@
                                   onClick=${() => speakGerman(speakLetter)}
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                   className="p-2 rounded-xl hover:bg-teal-100 transition-colors shrink-0"
-                                  title="استماع لنطق الحرف"
+                                  title=${T('استماع لنطق الحرف')}
                                 >
                                   <${Volume2} className="w-4 h-4" />
                                 </button>
@@ -7761,7 +7790,7 @@
                               ${it.sheetPron &&
                               html`
                                 <div className="text-xs text-slate-500">
-                                  <strong>النطق في الورقة: </strong>
+                                  <strong>${T('النطق في الورقة: ')}</strong>
                                   ${it.sheetPron}
                                 </div>
                               `}
@@ -7770,7 +7799,7 @@
                               html`
                                 <div className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl">
                                   <div className="text-xs font-semibold text-slate-800">
-                                    <span className="text-slate-500">مثال: </span>
+                                    <span className="text-slate-500">${T('مثال: ')}</span>
                                     ${it.example}
                                   </div>
                                   <button
@@ -7778,7 +7807,7 @@
                                     onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
                                     style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                     className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
-                                    title="استماع للمثال"
+                                    title=${T('استماع للمثال')}
                                   >
                                     <${Volume2} className="w-3.5 h-3.5" />
                                   </button>
@@ -7809,28 +7838,28 @@
                       onChange=${(e) => setNotesLesson(e.target.value)}
                       className="px-3 py-2 rounded-xl border border-black/[0.12] bg-white text-sm font-medium max-w-full"
                     >
-                      <option value="الكل">كل الأقسام والدروس (${linguisticNotes.length})</option>
+                      <option value="الكل">${T('كل الأقسام والدروس ({n})', { n: linguisticNotes.length })}</option>
                       ${notesLessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                     </select>
                   </div>
 
                   <span className="text-xs font-semibold text-slate-500">
-                    النتائج: ${filteredNotes.length}
+                    ${T('النتائج: {n}', { n: filteredNotes.length })}
                   </span>
                 </div>
               </div>
 
               <!-- Reading Context Layer -->
               <div className="reading-context-stick rounded-xl px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-teal-950">
-                <span className="truncate">فوائد وتصويبات لغوية • ${notesLesson === 'الكل' ? 'الكل' : cleanLesson(notesLesson)}</span>
-                <span style=${{ color: THEME.primary }}>${filteredNotes.length} فائدة</span>
+                <span className="truncate">${T('الفوائد والتصويبات اللغوية')} • ${notesLesson === 'الكل' ? T('الكل') : cleanLesson(notesLesson)}</span>
+                <span style=${{ color: THEME.primary }}>${T('{n} فائدة', { n: filteredNotes.length })}</span>
               </div>
 
               ${filteredNotes.length === 0
                 ? html`
                     <div className="bg-white p-10 rounded-2xl text-center border border-black/[0.08]">
                       <${HelpCircle} className="w-10 h-10 mx-auto text-slate-400 mb-3" />
-                      <p className="text-slate-600 font-medium">لا توجد فوائد أو تصويبات مطابقة للبحث.</p>
+                      <p className="text-slate-600 font-medium">${T('لا توجد فوائد أو تصويبات مطابقة للبحث.')}</p>
                     </div>
                   `
                 : html`
@@ -7863,7 +7892,7 @@
                                   }}
                                   className="text-xs font-medium px-3 py-2 rounded-xl"
                                 >
-                                  <strong>ما كُتب في الملاحظات: </strong>
+                                  <strong>${T('ما كُتب في الملاحظات: ')}</strong>
                                   ${it.originalNote}
                                 </div>
                               `}
@@ -7876,7 +7905,7 @@
                             html`
                               <div className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2">
                                 <div className="text-xs font-semibold text-teal-950">
-                                  <strong>أمثلة تطبيقية: </strong>
+                                  <strong>${T('أمثلة تطبيقية: ')}</strong>
                                   ${it.examples}
                                 </div>
                                 <button
@@ -7884,7 +7913,7 @@
                                   onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
                                   style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                   className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
-                                  title="استماع للأمثلة"
+                                  title=${T('استماع للأمثلة')}
                                 >
                                   <${Volume2} className="w-3.5 h-3.5" />
                                 </button>
@@ -8032,10 +8061,10 @@
                         </div>
                         <div>
                           <h2 className="text-sm sm:text-base font-bold leading-tight">
-                            استوديو الفيديوهات والمصادر التعليمية
+                            ${T('استوديو الفيديوهات والمصادر التعليمية')}
                           </h2>
                           <p className="text-[11px] text-slate-500">
-                            الصق رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي — وتعلم مع المترجم والقاموس في نفس الشاشة
+                            ${T('الصق رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي رابط تعليمي — وتعلم مع المترجم والقاموس في نفس الشاشة')}
                           </p>
                         </div>
                       </div>
@@ -8051,7 +8080,7 @@
                           setVideoUrlInput(e.target.value);
                           if (videoAddError) setVideoAddError('');
                         }}
-                        placeholder="رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي موقع..."
+                        placeholder=${T('رابط يوتيوب، ريل إنستجرام، فيسبوك، تيك توك أو أي موقع...')}
                         className="sm:col-span-5 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                       />
                       <input
@@ -8059,7 +8088,7 @@
                         data-canvas-id="video-title-input"
                         value=${videoTitleInput}
                         onChange=${(e) => setVideoTitleInput(e.target.value)}
-                        placeholder="عنوان اختياري (مفيد للريلز والروابط)"
+                        placeholder=${T('عنوان اختياري (مفيد للريلز والروابط)')}
                         className="sm:col-span-3 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                       />
                       <select
@@ -8067,7 +8096,7 @@
                         onChange=${(e) => setVideoLessonInput(e.target.value)}
                         className="sm:col-span-2 px-2.5 py-2 rounded-xl border border-black/[0.14] text-sm font-medium bg-white"
                       >
-                        <option value="عام">عام</option>
+                        <option value="عام">${T('عام')}</option>
                         ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                       </select>
                       <button
@@ -8078,8 +8107,8 @@
                         className="sm:col-span-2 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold shadow-xs hover:opacity-95 disabled:opacity-60 whitespace-nowrap"
                       >
                         ${videoAddBusy
-                          ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الجلب...</span>`
-                          : html`<${Plus} className="w-4 h-4" /><span>إضافة</span>`}
+                          ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>${T('جاري الجلب...')}</span>`
+                          : html`<${Plus} className="w-4 h-4" /><span>${T('إضافة')}</span>`}
                       </button>
                     </form>
 
@@ -8106,9 +8135,9 @@
                         >
                           <${Video} className="w-7 h-7" />
                         </div>
-                        <h3 className="text-base sm:text-lg font-bold">مكتبة الفيديوهات والمصادر جاهزة لدروسك!</h3>
+                        <h3 className="text-base sm:text-lg font-bold">${T('مكتبة الفيديوهات والمصادر جاهزة لدروسك!')}</h3>
                         <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-                          انسخ رابط أي <strong>فيديو أو Playlist من يوتيوب</strong>، أو <strong>ريل إنستجرام تعليمي</strong>، أو <strong>فيديو فيسبوك / تيك توك</strong>، أو أي مقال تعليمي — وتابعهم كلهم من مكان واحد مع المترجم والقاموس والملاحظات!
+                          ${T('انسخ رابط أي فيديو أو Playlist من يوتيوب، أو ريل إنستجرام تعليمي، أو فيديو فيسبوك / تيك توك، أو أي مقال تعليمي — وتابعهم كلهم من مكان واحد مع المترجم والقاموس والملاحظات!')}
                         </p>
                       </div>
                     `
@@ -8158,7 +8187,7 @@
                                       data-canvas-id="mini-player-collapse-btn"
                                       onClick=${() => setMiniPlayerCollapsed((c) => !c)}
                                       className="p-1 rounded-lg hover:bg-black/[0.08] text-xs font-bold leading-none"
-                                      title=${miniPlayerCollapsed ? 'إظهار الفيديو' : 'طي للصوت فقط'}
+                                      title=${miniPlayerCollapsed ? T('إظهار الفيديو') : T('طي للصوت فقط')}
                                     >
                                       ${miniPlayerCollapsed ? '▲' : '▼'}
                                     </button>
@@ -8169,7 +8198,7 @@
                                         data-canvas-id="mini-player-size-btn"
                                         onClick=${() => setMiniPlayerLarge((l) => !l)}
                                         className="p-1 rounded-lg hover:bg-black/[0.08]"
-                                        title=${miniPlayerLarge ? 'تصغير الحجم' : 'تكبير الحجم'}
+                                        title=${miniPlayerLarge ? T('تصغير الحجم') : T('تكبير الحجم')}
                                       >
                                         ${miniPlayerLarge
                                           ? html`<${Minimize2} className="w-3.5 h-3.5" />`
@@ -8186,7 +8215,7 @@
                                       }}
                                       style=${{ color: THEME.primary }}
                                       className="p-1 rounded-lg hover:bg-black/[0.08]"
-                                      title="العودة لشاشة الفيديو الكاملة"
+                                      title=${T('العودة لشاشة الفيديو الكاملة')}
                                     >
                                       <${Video} className="w-3.5 h-3.5" />
                                     </button>
@@ -8199,7 +8228,7 @@
                                         setMiniPlayerCollapsed(false);
                                       }}
                                       className="p-1 rounded-lg hover:bg-red-500/15 hover:text-red-600"
-                                      title="إغلاق المشغّل المصغّر"
+                                      title=${T('إغلاق المشغّل المصغّر')}
                                     >
                                       <${X} className="w-3.5 h-3.5" />
                                     </button>
@@ -8266,7 +8295,7 @@
                                         className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95"
                                       >
                                         <${ExternalLink} className="w-4 h-4" />
-                                        <span>${activeMediaInfo.meta.openLabel} في نافذة جديدة</span>
+                                        <span>${T('{l} في نافذة جديدة', { l: T(activeMediaInfo.meta.openLabel) })}</span>
                                       </a>
                                     </div>
                                   `}
@@ -8286,7 +8315,7 @@
                                         }}
                                         className="px-2 py-0.5 rounded-full text-[11px] font-bold"
                                       >
-                                        ${activeMediaInfo.meta.label}
+                                        ${T(activeMediaInfo.meta.label)}
                                       </span>
                                       ${(() => {
                                         const linkedArr = window.VideoStudio
@@ -8294,10 +8323,12 @@
                                           : [];
                                         const badgeLabel =
                                           linkedArr.length > 1
-                                            ? `${linkedArr.length} دروس مرتبطة`
+                                            ? T('{n} دروس مرتبطة', { n: linkedArr.length })
                                             : linkedArr.length === 1
                                             ? cleanLesson(linkedArr[0])
-                                            : cleanLesson(activeVideo.lesson || 'عام');
+                                            : activeVideo.lesson && activeVideo.lesson !== 'عام'
+                                            ? cleanLesson(activeVideo.lesson)
+                                            : T('عام');
                                         return html`
                                           <span
                                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
@@ -8313,7 +8344,7 @@
                                           style=${{ backgroundColor: THEME.status.info.bg, color: THEME.status.info.fg }}
                                           className="px-2 py-0.5 rounded-full text-[11px] font-bold"
                                         >
-                                          قائمة تشغيل (Playlist)
+                                          ${T('قائمة تشغيل (Playlist)')}
                                         </span>
                                       `}
                                       ${activeVideo.channel &&
@@ -8334,7 +8365,7 @@
                                               onKeyDown=${(e) => {
                                                 if (e.key === 'Escape') setEditingVideoTitleId(null);
                                               }}
-                                              placeholder="اكتب عنواناً واضحاً للفيديو أو الريل..."
+                                              placeholder=${T('اكتب عنواناً واضحاً للفيديو أو الريل...')}
                                               className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-teal-600 text-sm font-bold focus:outline-none"
                                             />
                                             <button
@@ -8344,14 +8375,14 @@
                                               style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                               className="px-3 py-1.5 rounded-xl text-xs font-bold hover:opacity-95 disabled:opacity-50 shrink-0"
                                             >
-                                              حفظ
+                                              ${T('حفظ')}
                                             </button>
                                             <button
                                               type="button"
                                               onClick=${() => setEditingVideoTitleId(null)}
                                               className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 shrink-0"
                                             >
-                                              إلغاء
+                                              ${T('إلغاء')}
                                             </button>
                                           </form>
                                         `
@@ -8366,7 +8397,7 @@
                                               onClick=${() => handleStartEditVideoTitle(activeVideo)}
                                               style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                               className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
-                                              title="تعديل العنوان"
+                                              title=${T('تعديل العنوان')}
                                             >
                                               <${Pencil} className="w-3.5 h-3.5" />
                                             </button>
@@ -8392,10 +8423,10 @@
                                         onClick=${() => handleJumpToTimestamp(latestLessonEnd.endSeconds)}
                                         style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-95"
-                                        title=${`الانتقال مباشرة لنهاية ${latestLessonEnd.cleanName} (${latestLessonEnd.endLabel}) لبدء الدرس الجديد`}
+                                        title=${`${T('ابدأ الدرس القادم')} (${latestLessonEnd.cleanName} — ${latestLessonEnd.endLabel})`}
                                       >
                                         <${Play} className="w-3.5 h-3.5" />
-                                        <span>ابدأ الدرس القادم</span>
+                                        <span>${T('ابدأ الدرس القادم')}</span>
                                         <span
                                           dir="ltr"
                                           className="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[11px] leading-none"
@@ -8412,10 +8443,10 @@
                                         onClick=${() => handleJumpToTimestamp(savedResumeSec)}
                                         style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-black/[0.1] hover:opacity-90"
-                                        title="استكمال المشاهدة من آخر لحظة توقفت عندها"
+                                        title=${T('استكمال المشاهدة من آخر لحظة توقفت عندها')}
                                       >
                                         <${Clock} className="w-3.5 h-3.5" style=${{ color: THEME.primary }} />
-                                        <span>استكمل من آخر توقف</span>
+                                        <span>${T('استكمل من آخر توقف')}</span>
                                         <span
                                           dir="ltr"
                                           style=${{ color: THEME.primary }}
@@ -8438,7 +8469,7 @@
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95"
                                   >
                                     <${Languages} className="w-3.5 h-3.5" />
-                                    <span>ترجم كلمة سمعتها</span>
+                                    <span>${T('ترجم كلمة سمعتها')}</span>
                                   </button>
 
                                   <button
@@ -8449,7 +8480,7 @@
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold hover:opacity-90"
                                   >
                                     <${Plus} className="w-3.5 h-3.5" />
-                                    <span>إضافة كلمة لقاموسي</span>
+                                    <span>${T('إضافة كلمة لقاموسي')}</span>
                                   </button>
 
                                   ${embedUrl &&
@@ -8460,10 +8491,10 @@
                                       onClick=${() => handleLaunchFloatingMiniPlayer('summary')}
                                       style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold hover:opacity-90"
-                                      title="تصغير الفيديو كمشغّل عائم ومواصلة تصفح الكلمات والاختبارات"
+                                      title=${T('تصغير الفيديو كمشغّل عائم ومواصلة تصفح الكلمات والاختبارات')}
                                     >
                                       <${PictureInPicture2} className="w-3.5 h-3.5" />
-                                      <span>مشغّل عائم</span>
+                                      <span>${T('مشغّل عائم')}</span>
                                     </button>
                                   `}
 
@@ -8472,11 +8503,11 @@
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold hover:opacity-90 mr-auto"
-                                    title=${activeMediaInfo.meta.openLabel}
+                                    className=${`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold hover:opacity-90 ${isRtl ? 'mr-auto' : 'ml-auto'}`}
+                                    title=${T(activeMediaInfo.meta.openLabel)}
                                   >
                                     <${ExternalLink} className="w-3.5 h-3.5" />
-                                    <span>${activeMediaInfo.meta.openLabel}</span>
+                                    <span>${T(activeMediaInfo.meta.openLabel)}</span>
                                   </a>
                                 </div>
                               </div>
@@ -8504,12 +8535,12 @@
                                       type="button"
                                       data-canvas-id="video-lessons-toggle-btn"
                                       onClick=${toggleVideoLessonsPanel}
-                                      className="flex items-center gap-1.5 text-sm font-bold text-right bg-transparent border-0 p-0 shadow-none"
-                                      title=${showVideoLessons ? 'إخفاء قائمة الدروس' : 'إظهار قائمة الدروس'}
+                                      className="flex items-center gap-1.5 text-sm font-bold bg-transparent border-0 p-0 shadow-none"
+                                      title=${showVideoLessons ? T('إخفاء قائمة الدروس') : T('إظهار قائمة الدروس')}
                                     >
                                       <${BookOpen} className="w-4 h-4 shrink-0" style=${{ color: THEME.primary }} />
                                       <span>
-                                        دروس المنهج في هذا الفيديو${orderedLinked.length > 0 ? ` (${orderedLinked.length})` : ''}
+                                        ${T('دروس المنهج في هذا الفيديو')}${orderedLinked.length > 0 ? ` (${orderedLinked.length})` : ''}
                                       </span>
                                       ${orderedLinked.length > 0 &&
                                       html`
@@ -8517,7 +8548,7 @@
                                           style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                           className="px-2 py-0.5 rounded-full text-[10px] font-bold"
                                         >
-                                          ${showVideoLessons ? 'إخفاء ▲' : 'إظهار ▼'}
+                                          ${showVideoLessons ? T('إخفاء ▲') : T('إظهار ▼')}
                                         </span>
                                       `}
                                     </button>
@@ -8525,11 +8556,11 @@
                                       ${orderedLinked.length > 0 &&
                                       html`
                                         <span className="hidden sm:inline text-[10px] font-semibold text-emerald-700">
-                                          محفوظة دائماً ✓
+                                          ${T('محفوظة دائماً ✓')}
                                         </span>
                                       `}
                                       <${MultiSelectDropdown}
-                                        allLabel="ربط دروس بهذا الفيديو"
+                                        allLabel=${T('ربط دروس بهذا الفيديو')}
                                         selected=${linkedRaw}
                                         options=${lessons.map((l) => ({
                                           value: l,
@@ -8548,12 +8579,12 @@
                                           data-canvas-id="video-link-all-lessons-btn"
                                           onClick=${() => {
                                             handleUpdateVideoLinkedLessons(activeVideo.id, timedLessons);
-                                            showToast(`تم ربط ${timedLessons.length} دروس بهذا الفيديو وحفظها للأبد ✓`);
+                                            showToast(T('تم ربط {n} دروس بهذا الفيديو وحفظها للأبد ✓', { n: timedLessons.length }));
                                           }}
                                           style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                           className="px-2.5 py-1.5 rounded-xl text-xs font-bold hover:opacity-90 whitespace-nowrap"
                                         >
-                                          ربط كل الدروس (${timedLessons.length})
+                                          ${T('ربط كل الدروس ({n})', { n: timedLessons.length })}
                                         </button>
                                       `}
                                     </div>
@@ -8651,7 +8682,7 @@
                                       `
                                     : html`
                                         <p className="text-xs text-slate-500">
-                                          اربط هذا الفيديو بدروسه من الشيت مرة واحدة — هيتحفظ الربط للأبد وتقدر تخفي وتظهر الدروس في أي وقت وتقفز للفيديو من أي درس في التطبيق!
+                                          ${T('اربط هذا الفيديو بدروسه من الشيت مرة واحدة — هيتحفظ الربط للأبد وتقدر تخفي وتظهر الدروس في أي وقت وتقفز للفيديو من أي درس في التطبيق!')}
                                         </p>
                                       `}
                                 </div>
@@ -8680,12 +8711,12 @@
                                       type="button"
                                       data-canvas-id="video-chapters-toggle-btn"
                                       onClick=${toggleVideoChaptersPanel}
-                                      className="flex items-center gap-1.5 text-sm font-bold text-right bg-transparent border-0 p-0 shadow-none"
-                                      title=${showVideoChapters ? 'إخفاء الفصول' : 'إظهار الفصول'}
+                                      className="flex items-center gap-1.5 text-sm font-bold bg-transparent border-0 p-0 shadow-none"
+                                      title=${showVideoChapters ? T('إخفاء الفصول') : T('إظهار الفصول')}
                                     >
                                       <${List} className="w-4 h-4 shrink-0" style=${{ color: THEME.primary }} />
                                       <span>
-                                        فصول الفيديو (Chapters)${activeChapters.length > 0 ? ` (${activeChapters.length})` : ''}
+                                        ${T('فصول الفيديو (Chapters)')}${activeChapters.length > 0 ? ` (${activeChapters.length})` : ''}
                                       </span>
                                       ${activeChapters.length > 0 &&
                                       html`
@@ -8693,7 +8724,7 @@
                                           style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                           className="px-2 py-0.5 rounded-full text-[10px] font-bold"
                                         >
-                                          ${showVideoChapters ? 'إخفاء ▲' : 'إظهار ▼'}
+                                          ${showVideoChapters ? T('إخفاء ▲') : T('إظهار ▼')}
                                         </span>
                                       `}
                                     </button>
@@ -8713,7 +8744,7 @@
                                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold hover:opacity-90 disabled:opacity-60"
                                         >
                                           <${RefreshCw} className=${`w-3.5 h-3.5 ${chaptersBusy ? 'animate-spin' : ''}`} />
-                                          <span>${chaptersBusy ? 'جاري الجلب...' : activeChapters.length > 0 ? 'تحديث تلقائي' : 'جلب الفصول تلقائياً'}</span>
+                                          <span>${chaptersBusy ? T('جاري الجلب...') : activeChapters.length > 0 ? T('تحديث تلقائي') : T('جلب الفصول تلقائياً')}</span>
                                         </button>
                                       `}
                                       <button
@@ -8724,9 +8755,9 @@
                                           setChaptersStatusMsg('');
                                         }}
                                         className="px-2 py-1.5 rounded-xl text-[11px] font-semibold text-slate-500 hover:bg-black/[0.04]"
-                                        title="لصق فصول يدوياً (اختياري)"
+                                        title=${T('لصق فصول يدوياً (اختياري)')}
                                       >
-                                        لصق يدوي
+                                        ${T('لصق يدوي')}
                                       </button>
                                       ${activeChapters.length > 0 &&
                                       html`
@@ -8734,9 +8765,9 @@
                                           type="button"
                                           onClick=${handleClearVideoChapters}
                                           className="px-2 py-1.5 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-red-600"
-                                          title="مسح قائمة الفصول"
+                                          title=${T('مسح قائمة الفصول')}
                                         >
-                                          مسح
+                                          ${T('مسح')}
                                         </button>
                                       `}
                                     </div>
@@ -8761,7 +8792,7 @@
                                         dir="auto"
                                         value=${chaptersPasteText}
                                         onChange=${(e) => setChaptersPasteText(e.target.value)}
-                                        placeholder=${'الصق فصول الفيديو هنا (اختياري)، مثلاً:\n00:00 المقدمة\n01:25 التحيات الصباحية'}
+                                        placeholder=${T('الصق فصول الفيديو هنا (اختياري)، مثلاً:\n00:00 المقدمة\n01:25 التحيات الصباحية')}
                                         className="w-full px-3 py-2 rounded-xl border border-black/[0.14] text-xs sm:text-sm focus:outline-none focus:border-teal-600"
                                       />
                                       <div className="flex items-center justify-end gap-2">
@@ -8770,7 +8801,7 @@
                                           onClick=${() => setChaptersPasteOpen(false)}
                                           className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200"
                                         >
-                                          إلغاء
+                                          ${T('إلغاء')}
                                         </button>
                                         <button
                                           type="submit"
@@ -8779,7 +8810,7 @@
                                           style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                           className="px-4 py-1.5 rounded-xl text-xs font-bold hover:opacity-95 disabled:opacity-50"
                                         >
-                                          استخراج الفصول
+                                          ${T('استخراج الفصول')}
                                         </button>
                                       </div>
                                     </form>
@@ -8792,13 +8823,13 @@
                                           ${activeChapters.length >= 8 &&
                                           html`
                                             <div className="relative">
-                                              <${Search} className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                                              <${Search} className=${`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
                                               <input
                                                 type="text"
                                                 value=${chapterSearch}
                                                 onChange=${(e) => setChapterSearch(e.target.value)}
-                                                placeholder="ابحث داخل فصول الفيديو (مثلاً: الحروف، الأفعال، ch)..."
-                                                className="w-full pr-8 pl-3 py-1.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm focus:outline-none focus:border-teal-600"
+                                                placeholder=${T('ابحث داخل فصول الفيديو (مثلاً: الحروف، الأفعال، ch)...')}
+                                                className=${`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm focus:outline-none focus:border-teal-600`}
                                               />
                                             </div>
                                           `}
@@ -8827,7 +8858,7 @@
                                                           borderColor: 'transparent',
                                                         }
                                                   }
-                                                  className="flex items-center gap-2 px-3 py-2 rounded-xl border text-right hover:opacity-95 transition-all min-w-0"
+                                                  className=${`flex items-center gap-2 px-3 py-2 rounded-xl border ${isRtl ? 'text-right' : 'text-left'} hover:opacity-95 transition-all min-w-0`}
                                                 >
                                                   <span
                                                     style=${
@@ -8852,7 +8883,7 @@
                                       !chaptersStatusMsg &&
                                       html`
                                         <p className="text-xs text-slate-500">
-                                          اضغط <strong>"جلب الفصول تلقائياً"</strong> لسحب فصول الفيديو الرسمية من يوتيوب والتنقّل بينها فوراً بدون إعادة تحميل الفيديو.
+                                          ${T('اضغط "جلب الفصول تلقائياً" لسحب فصول الفيديو الرسمية من يوتيوب والتنقّل بينها فوراً بدون إعادة تحميل الفيديو.')}
                                         </p>
                                       `}
                                 </div>
@@ -8866,9 +8897,9 @@
                               <div className="flex items-center justify-between gap-2">
                                 <h4 className="text-sm font-bold flex items-center gap-1.5">
                                   <${Clock} className="w-4 h-4" style=${{ color: THEME.primary }} />
-                                  <span>ملاحظاتك على هذا الفيديو (${(activeVideo.notes || []).length})</span>
+                                  <span>${T('ملاحظاتك على هذا الفيديو ({n})', { n: (activeVideo.notes || []).length })}</span>
                                 </h4>
-                                <span className="text-[11px] text-slate-500">اضغط على أي توقيت للانتقال إليه مباشرة</span>
+                                <span className="text-[11px] text-slate-500">${T('اضغط على أي توقيت للانتقال إليه مباشرة')}</span>
                               </div>
 
                               <form onSubmit=${handleAddVideoNote} className="flex flex-col sm:flex-row gap-2">
@@ -8883,7 +8914,7 @@
                                       onChange=${(e) => setVideoNoteTime(e.target.value)}
                                       placeholder="04:20"
                                       className="w-24 px-3 py-2 rounded-xl border border-black/[0.14] text-sm font-mono text-center focus:outline-none focus:border-teal-600"
-                                      title="توقيت اختياري مثل 04:20"
+                                      title=${T('توقيت اختياري مثل 04:20')}
                                     />
                                     ${videoLiveSeconds >= 2 &&
                                     html`
@@ -8897,7 +8928,7 @@
                                         }
                                         style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                         className="px-2.5 py-2 rounded-xl text-[11px] font-mono font-bold hover:opacity-90 whitespace-nowrap"
-                                        title="التقاط التوقيت الحالي للفيديو تلقائياً"
+                                        title=${T('التقاط التوقيت الحالي للفيديو تلقائياً')}
                                       >
                                         ⏱ ${window.VideoStudio.formatSecondsToTimestamp(videoLiveSeconds)}
                                       </button>
@@ -8909,7 +8940,7 @@
                                   data-canvas-id="video-note-text-input"
                                   value=${videoNoteText}
                                   onChange=${(e) => setVideoNoteText(e.target.value)}
-                                  placeholder="اكتب قاعدة أو جملة مهمة سمعتها..."
+                                  placeholder=${T('اكتب قاعدة أو جملة مهمة سمعتها...')}
                                   className="flex-1 px-3 py-2 rounded-xl border border-black/[0.14] text-sm focus:outline-none focus:border-teal-600"
                                 />
                                 <button
@@ -8919,7 +8950,7 @@
                                   style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                   className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:opacity-95 disabled:opacity-50 whitespace-nowrap"
                                 >
-                                  حفظ الملحوظة
+                                  ${T('حفظ الملحوظة')}
                                 </button>
                               </form>
 
@@ -8941,7 +8972,7 @@
                                               onClick=${() => handleJumpToTimestamp(n.seconds)}
                                               style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                               className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0 hover:opacity-90"
-                                              title="الانتقال لهذا التوقيت في الفيديو"
+                                              title=${T('الانتقال لهذا التوقيت في الفيديو')}
                                             >
                                               ⏱ ${n.time}
                                             </button>
@@ -8952,7 +8983,7 @@
                                           type="button"
                                           onClick=${() => handleDeleteVideoNote(activeVideo.id, n.id)}
                                           className="p-1 rounded-lg text-slate-400 hover:text-red-600 shrink-0"
-                                          title="حذف الملحوظة"
+                                          title=${T('حذف الملحوظة')}
                                         >
                                           <${Trash2} className="w-3.5 h-3.5" />
                                         </button>
@@ -8971,14 +9002,14 @@
                         html`
                         <div className="lg:col-span-4 app-card bg-white rounded-2xl border p-3.5 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
-                                  <h3 className="text-sm font-bold">مكتبة الفيديوهات والمصادر (${filteredVideos.length})</h3>
+                                  <h3 className="text-sm font-bold">${T('مكتبة الفيديوهات والمصادر ({n})', { n: filteredVideos.length })}</h3>
                                   <select
                                     value=${videoLessonFilter}
                                     onChange=${(e) => setVideoLessonFilter(e.target.value)}
                                     className="px-2 py-1 rounded-lg border border-black/[0.12] text-xs font-medium bg-white max-w-[140px]"
                                   >
-                                    <option value="الكل">كل الدروس</option>
-                                    <option value="عام">عام</option>
+                                    <option value="الكل">${T('كل الدروس')}</option>
+                                    <option value="عام">${T('عام')}</option>
                                     ${lessons.map((l) => html`<option key=${l} value=${l}>${cleanLesson(l)}</option>`)}
                                   </select>
                                 </div>
@@ -8999,7 +9030,7 @@
                                       }
                                       className="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap"
                                     >
-                                      الكل (${safeVideos.length})
+                                      ${T('الكل ({n})', { n: safeVideos.length })}
                                     </button>
                                     ${availableVideoPlatforms.map(
                                       (p) => html`
@@ -9018,7 +9049,7 @@
                                           }
                                           className="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap"
                                         >
-                                          ${p.label} (${p.count})
+                                          ${T(p.label)} (${p.count})
                                         </button>
                                       `
                                     )}
@@ -9026,13 +9057,13 @@
                                 `}
 
                           <div className="relative">
-                            <${Search} className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                            <${Search} className=${`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
                             <input
                               type="text"
                               value=${videoSearch}
                               onChange=${(e) => setVideoSearch(e.target.value)}
-                              placeholder="ابحث في فيديوهاتك أو ملاحظاتك..."
-                              className="w-full pr-8 pl-3 py-1.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm focus:outline-none focus:border-teal-600"
+                              placeholder=${T('ابحث في فيديوهاتك أو ملاحظاتك...')}
+                              className=${`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-xl border border-black/[0.12] text-xs sm:text-sm focus:outline-none focus:border-teal-600`}
                             />
                           </div>
 
@@ -9065,7 +9096,7 @@
                                         videoPlayerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
                                       }
                                     }}
-                                    className="flex items-start gap-2.5 flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
+                                    className=${`flex items-start gap-2.5 flex-1 min-w-0 ${isRtl ? 'text-right' : 'text-left'} bg-transparent border-0 p-0 shadow-none`}
                                   >
                                     <div
                                       className="w-24 rounded-lg overflow-hidden shrink-0 relative flex flex-col items-center justify-center gap-0.5"
@@ -9083,7 +9114,7 @@
                                         ? html`<img src=${v.thumbnail} alt="" className="w-full h-full object-cover" loading="lazy" />`
                                         : html`
                                             <${vInfo.platform === 'link' ? ExternalLink : Video} className="w-4 h-4" />
-                                            <span className="text-[9px] font-bold">${vInfo.meta.label}</span>
+                                            <span className="text-[9px] font-bold">${T(vInfo.meta.label)}</span>
                                           `}
                                       ${v.playlistId &&
                                       html`
@@ -9104,20 +9135,20 @@
                                           }}
                                           className="px-1.5 py-0.2 rounded font-bold"
                                         >
-                                          ${vInfo.meta.label}
+                                          ${T(vInfo.meta.label)}
                                         </span>
                                         <span>
                                           ${(() => {
                                             const lk = window.VideoStudio
                                               ? window.VideoStudio.getVideoLinkedLessons(v)
                                               : [];
-                                            if (lk.length > 1) return `${lk.length} دروس`;
+                                            if (lk.length > 1) return T('{n} دروس', { n: lk.length });
                                             if (lk.length === 1) return cleanLesson(lk[0]);
-                                            return cleanLesson(v.lesson || 'عام');
+                                            return v.lesson && v.lesson !== 'عام' ? cleanLesson(v.lesson) : T('عام');
                                           })()}
                                         </span>
                                         ${Array.isArray(v.notes) && v.notes.length > 0 &&
-                                        html`<span>• ${v.notes.length} ملاحظة</span>`}
+                                        html`<span>• ${T('{n} ملاحظة', { n: v.notes.length })}</span>`}
                                         ${videoResumeMap[v.id] &&
                                         videoResumeMap[v.id].seconds >= 5 &&
                                         html`
@@ -9137,7 +9168,7 @@
                                     type="button"
                                     onClick=${() => handleDeleteVideo(v.id)}
                                     className="p-1 rounded-lg text-slate-400 hover:text-red-600 shrink-0"
-                                    title="حذف الفيديو"
+                                    title=${T('حذف الفيديو')}
                                   >
                                     <${Trash2} className="w-3.5 h-3.5" />
                                   </button>
@@ -9173,7 +9204,7 @@
                   <div className="flex items-center justify-between pb-3 border-b border-black/[0.08]">
                     <div>
                       <h3 className="text-base sm:text-lg font-bold">
-                        ${editingItem ? 'تعديل المفردة / الجملة' : 'إضافة كلمة لقاموسك'}
+                        ${editingItem ? T('تعديل المفردة / الجملة') : T('إضافة كلمة لقاموسك')}
                       </h3>
                       ${!editingItem && formAutoFillState === 'loading' &&
                       html`
@@ -9183,7 +9214,7 @@
                           className="text-[11px] font-bold flex items-center gap-1 mt-0.5"
                         >
                           <${RefreshCw} className="w-3 h-3 animate-spin" />
-                          <span>جاري التحقق الموثّق من الأداة والنطق (Wiktionary)...</span>
+                          <span>${T('جاري التحقق الموثّق من الأداة والنطق (Wiktionary)...')}</span>
                         </span>
                       `}
                       ${!editingItem && formAutoFillState === 'verified' &&
@@ -9193,7 +9224,7 @@
                           className="text-[11px] font-bold text-emerald-700 flex items-center gap-1 mt-0.5"
                         >
                           <${CheckCircle2} className="w-3.5 h-3.5 shrink-0" />
-                          <span>موثّق من القاموس الألماني (Wiktionary) ✓</span>
+                          <span>${T('موثّق من القاموس الألماني (Wiktionary) ✓')}</span>
                         </span>
                       `}
                       ${!editingItem && formAutoFillState === 'rules' &&
@@ -9204,7 +9235,7 @@
                           className="text-[11px] font-bold flex items-center gap-1 mt-0.5"
                         >
                           <${Sparkles} className="w-3 h-3" />
-                          <span>تمت التعبئة التلقائية — راجع واضغط حفظ</span>
+                          <span>${T('تمت التعبئة التلقائية — راجع واضغط حفظ')}</span>
                         </span>
                       `}
                     </div>
@@ -9212,6 +9243,7 @@
                       type="button"
                       onClick=${() => setDrawerOpen(false)}
                       className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"
+                      title=${T('إغلاق')}
                     >
                       <${X} className="w-5 h-5" />
                     </button>
@@ -9225,7 +9257,7 @@
                       className="p-3 rounded-2xl space-y-2"
                     >
                       <label className="block text-xs font-bold" style=${{ color: THEME.primary }}>
-                        تُضاف في أي درس؟
+                        ${T('تُضاف في أي درس؟')}
                       </label>
                       <select
                         data-canvas-id="add-word-lesson-select"
@@ -9238,11 +9270,11 @@
                           const isCurrent = l === currentDetectedLesson;
                           return html`
                             <option key=${l} value=${l}>
-                              ${cleanLesson(l)}${isCurrent ? ' (درسك الحالي)' : ''}
+                              ${cleanLesson(l)}${isCurrent ? T(' (درسك الحالي)') : ''}
                             </option>
                           `;
                         })}
-                        <option value="__NEW__">+ إنشاء درس جديد...</option>
+                        <option value="__NEW__">${T('+ إنشاء درس جديد...')}</option>
                       </select>
 
                       ${formTargetLesson === '__NEW__' &&
@@ -9253,7 +9285,7 @@
                           data-canvas-id="add-word-new-lesson-input"
                           value=${formNewLessonName}
                           onChange=${(e) => setFormNewLessonName(e.target.value)}
-                          placeholder="اكتب اسم الدرس الجديد (مثلاً: الدرس 18 أو كلمات خارجية)"
+                          placeholder=${T('اكتب اسم الدرس الجديد (مثلاً: الدرس 18 أو كلمات خارجية)')}
                           style=${{ backgroundColor: THEME.card }}
                           className="w-full px-3 py-2 rounded-xl border border-teal-600 text-sm font-medium focus:outline-none"
                         />
@@ -9263,7 +9295,7 @@
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="block text-xs font-bold text-slate-700">الكلمة بالألمانية (Wort) *</label>
+                      <label className="block text-xs font-bold text-slate-700">${T('الكلمة بالألمانية (Wort) *')}</label>
                       <div className="flex items-center gap-1">
                         ${formState.german.trim() &&
                         html`
@@ -9276,10 +9308,10 @@
                             }
                             style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold hover:opacity-90"
-                            title="استماع للنطق"
+                            title=${T('استماع للنطق')}
                           >
                             <${Volume2} className="w-3 h-3" />
-                            <span>نطق</span>
+                            <span>${T('نطق')}</span>
                           </button>
                         `}
                         <button
@@ -9289,10 +9321,10 @@
                           disabled=${!formState.german.trim()}
                           style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold hover:opacity-90 disabled:opacity-45"
-                          title="توليد الأداة والنطق الصوتي والتصنيف تلقائياً من الكلمة الألمانية"
+                          title=${T('توليد الأداة والنطق الصوتي والتصنيف تلقائياً من الكلمة الألمانية')}
                         >
                           <${Sparkles} className="w-3 h-3" />
-                          <span>تعبئة تلقائية</span>
+                          <span>${T('تعبئة تلقائية')}</span>
                         </button>
                       </div>
                     </div>
@@ -9314,9 +9346,10 @@
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">المعنى المعتمد بالعربية *</label>
+                      <label className="block text-xs font-bold text-slate-700">${T('المعنى المعتمد بالعربية *')}</label>
                       <input
                         type="text"
+                        dir="rtl"
                         required
                         data-canvas-id="add-word-arabic-input"
                         value=${formState.arabic}
@@ -9325,7 +9358,7 @@
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">المعنى بالإنجليزية (EN)</label>
+                      <label className="block text-xs font-bold text-slate-700">${T('المعنى بالإنجليزية (EN)')}</label>
                       <input
                         type="text"
                         dir="ltr"
@@ -9340,7 +9373,7 @@
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">أداة التعريف والنوع</label>
+                      <label className="block text-xs font-bold text-slate-700">${T('أداة التعريف والنوع')}</label>
                       <input
                         type="text"
                         data-canvas-id="add-word-article-input"
@@ -9353,12 +9386,12 @@
                           { label: 'der', val: 'der (مذكر)' },
                           { label: 'die', val: 'die (مؤنث)' },
                           { label: 'das', val: 'das (محايد)' },
-                          { label: 'فعل', val: 'فعل' },
-                          { label: 'جملة', val: 'جملة / تعبير' },
+                          { label: T('فعل'), val: 'فعل' },
+                          { label: T('جملة'), val: 'جملة / تعبير' },
                         ].map(
                           (a) => html`
                             <button
-                              key=${a.label}
+                              key=${a.val}
                               type="button"
                               onClick=${() => setFormState({ ...formState, article: a.val })}
                               style=${
@@ -9375,7 +9408,7 @@
                       </div>
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-slate-700">التصنيف / القاعدة</label>
+                      <label className="block text-xs font-bold text-slate-700">${T('التصنيف / القاعدة')}</label>
                       <input
                         type="text"
                         list="vocab-categories-datalist"
@@ -9391,7 +9424,7 @@
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">النطق الصوتي النموذجي</label>
+                    <label className="block text-xs font-bold text-slate-700">${T('النطق الصوتي النموذجي')}</label>
                     <input
                       type="text"
                       dir="rtl"
@@ -9403,12 +9436,12 @@
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">ملاحظات (اختياري)</label>
+                    <label className="block text-xs font-bold text-slate-700">${T('ملاحظات (اختياري)')}</label>
                     <textarea
                       rows=${2}
                       value=${formState.notes}
                       onChange=${(e) => setFormState({ ...formState, notes: e.target.value })}
-                      placeholder="ملحوظة قصيرة أو مثال..."
+                      placeholder=${T('ملحوظة قصيرة أو مثال...')}
                       className="w-full px-3 py-2 rounded-xl border border-black/[0.15] text-sm"
                     />
                   </div>
@@ -9421,14 +9454,14 @@
                       onClick=${() => setShowSheetExtraFields((s) => !s)}
                       className="text-xs font-semibold text-slate-500 hover:text-teal-700 flex items-center gap-1 bg-transparent border-0 p-0 shadow-none"
                     >
-                      <span>${showSheetExtraFields ? 'إخفاء حقول الورقة ▲' : 'حقول الورقة (النطق/المعنى في الورقة — اختياري) ▼'}</span>
+                      <span>${showSheetExtraFields ? T('إخفاء حقول الورقة ▲') : T('حقول الورقة (النطق/المعنى في الورقة — اختياري) ▼')}</span>
                     </button>
 
                     ${showSheetExtraFields &&
                     html`
                       <div className="grid grid-cols-2 gap-3 mt-2.5 pt-2.5 border-t border-black/[0.06]">
                         <div className="space-y-1">
-                          <label className="block text-xs font-bold text-slate-600">النطق في الورقة</label>
+                          <label className="block text-xs font-bold text-slate-600">${T('النطق في الورقة')}</label>
                           <input
                             type="text"
                             value=${formState.sheetPron}
@@ -9437,7 +9470,7 @@
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="block text-xs font-bold text-slate-600">المعنى في الورقة</label>
+                          <label className="block text-xs font-bold text-slate-600">${T('المعنى في الورقة')}</label>
                           <input
                             type="text"
                             value=${formState.sheetMeaning}
@@ -9455,7 +9488,7 @@
                       onClick=${() => setDrawerOpen(false)}
                       className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200"
                     >
-                      إلغاء
+                      ${T('إلغاء')}
                     </button>
                     <button
                       type="submit"
@@ -9463,7 +9496,7 @@
                       style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                       className="px-5 py-2 rounded-xl text-sm font-bold shadow-sm"
                     >
-                      ${editingItem ? 'حفظ التغييرات' : 'حفظ الكلمة'}
+                      ${editingItem ? T('حفظ التغييرات') : T('حفظ الكلمة')}
                     </button>
                   </div>
                 </form>
@@ -9472,7 +9505,7 @@
           `;
           })()}
 
-          <!-- Data Management / Sync & Backup Modal -->
+          <!-- Settings, Language & Data Management Modal -->
           ${dataModalOpen &&
           html`
             <div
@@ -9488,21 +9521,76 @@
                 <div className="flex items-center justify-between pb-3 border-b border-black/[0.08]">
                   <div className="flex items-center gap-2">
                     <${Database} className="w-5 h-5" style=${{ color: THEME.primary }} />
-                    <h3 className="text-lg font-bold">المزامنة مع الشيت وإدارة البيانات</h3>
+                    <h3 className="text-lg font-bold">${T('الإعدادات والمزامنة مع الشيت')}</h3>
                   </div>
                   <button
                     type="button"
                     onClick=${() => setDataModalOpen(false)}
                     className="p-1.5 rounded-lg hover:bg-slate-100"
+                    title=${T('إغلاق')}
                   >
                     <${X} className="w-5 h-5" />
                   </button>
                 </div>
 
+                <!-- Interface Language Selector (AR / EN / DE Immersion) -->
+                <div
+                  data-canvas-id="settings-language-card"
+                  className="p-3.5 rounded-xl border border-black/[0.08] bg-slate-50 space-y-2.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <${Languages} className="w-4 h-4" style=${{ color: THEME.primary }} />
+                      <span className="font-bold text-sm text-slate-900">${T('لغة واجهة التطبيق')}</span>
+                    </div>
+                    <span
+                      style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                      className="px-2 py-0.5 rounded-full font-mono font-bold text-[11px]"
+                    >
+                      ${String(uiLang || 'ar').toUpperCase()}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    ${T('غيّر لغة العناوين والأسئلة والأزرار — بينما تبقى ترجمات الكلمات ومحتوى الشيت كما هي.')}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 pt-0.5">
+                    ${(window.AppI18n ? window.AppI18n.LANGS : []).map((langOpt) => {
+                      const active = uiLang === langOpt.id;
+                      return html`
+                        <button
+                          key=${langOpt.id}
+                          type="button"
+                          data-lang-option=${langOpt.id}
+                          onClick=${() => onChangeLang && onChangeLang(langOpt.id)}
+                          style=${
+                            active
+                              ? {
+                                  backgroundColor: THEME.primary,
+                                  color: THEME.primaryFg,
+                                  borderColor: THEME.primary,
+                                }
+                              : {
+                                  backgroundColor: THEME.card,
+                                  color: THEME.fg,
+                                  borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)',
+                                }
+                          }
+                          className="flex flex-col items-center justify-center gap-0.5 px-2 py-2.5 rounded-xl border text-center transition-all shadow-xs"
+                        >
+                          <span className="text-sm font-extrabold leading-tight">${langOpt.label}</span>
+                          <span className=${`text-[10px] font-mono ${active ? 'opacity-90' : 'text-slate-500'}`}>
+                            ${langOpt.code} • ${langOpt.dir.toUpperCase()}
+                          </span>
+                        </button>
+                      `;
+                    })}
+                  </div>
+                </div>
+
                 <!-- Google Sheet Live Sync Card -->
                 <div style=${{ backgroundColor: THEME.lane }} className="p-3.5 rounded-xl space-y-2.5 text-xs text-slate-700">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-teal-950">مزامنة Google Sheet التلقائية</span>
+                    <span className="font-bold text-sm text-teal-950">${T('مزامنة Google Sheet التلقائية')}</span>
                     <span
                       style=${{
                         backgroundColor:
@@ -9521,19 +9609,19 @@
                       className="px-2.5 py-0.5 rounded-full font-bold text-[11px]"
                     >
                       ${syncState.status === 'syncing'
-                        ? 'جاري التحديث...'
+                        ? T('جاري التحديث...')
                         : syncState.status === 'synced'
-                        ? 'متزامن'
+                        ? T('متزامن')
                         : syncState.status === 'error'
-                        ? 'تعذر الاتصال'
-                        : 'وضع أوفلاين'}
+                        ? T('تعذر الاتصال')
+                        : T('وضع أوفلاين')}
                     </span>
                   </div>
 
                   ${syncState.lastSyncedAt &&
                   html`
                     <div className="text-[11px] text-slate-600">
-                      آخر تحديث ناجح: ${new Intl.DateTimeFormat('ar-EG', {
+                      ${T('آخر تحديث ناجح:')} ${new Intl.DateTimeFormat(uiLocale(), {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       }).format(new Date(syncState.lastSyncedAt))}
@@ -9544,7 +9632,7 @@
                   html`<div className="text-[11px] text-red-700 font-medium">${syncState.error}</div>`}
 
                   <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
-                    <span className="font-semibold text-slate-800">تحديث تلقائي عند فتح التطبيق</span>
+                    <span className="font-semibold text-slate-800">${T('تحديث تلقائي عند فتح التطبيق')}</span>
                     <input
                       type="checkbox"
                       checked=${syncState.autoSync}
@@ -9562,7 +9650,7 @@
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-60"
                     >
                       <${RefreshCw} className=${`w-3.5 h-3.5 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
-                      <span>تحديث الآن من الشيت</span>
+                      <span>${T('تحديث الآن من الشيت')}</span>
                     </button>
                     <a
                       href=${window.SheetSync.DEFAULT_SHEET_CONFIG.sheetUrl}
@@ -9571,7 +9659,7 @@
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white border border-black/[0.1] text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                     >
                       <${ExternalLink} className="w-3.5 h-3.5" />
-                      <span>فتح الشيت</span>
+                      <span>${T('فتح الشيت')}</span>
                     </a>
                   </div>
                 </div>
@@ -9579,7 +9667,7 @@
                 <!-- Permanent Cloud Save (Apps Script PIN) Card -->
                 <div className="p-3.5 rounded-xl border border-black/[0.08] bg-slate-50 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-slate-900">الحفظ السحابي الدائم في الشيت</span>
+                    <span className="font-bold text-sm text-slate-900">${T('الحفظ السحابي الدائم في الشيت')}</span>
                     <span
                       style=${
                         cloudPin
@@ -9589,32 +9677,32 @@
                       className="px-2.5 py-0.5 rounded-full font-bold text-[11px]"
                     >
                       ${cloudSaving
-                        ? 'جاري الحفظ...'
+                        ? T('جاري الحفظ...')
                         : cloudPin
-                        ? 'مفعّل ✓ (قراءة + كتابة)'
-                        : 'للقراءة فقط'}
+                        ? T('مفعّل ✓ (قراءة + كتابة)')
+                        : T('للقراءة فقط')}
                     </span>
                   </div>
 
                   ${cloudPin
                     ? html`
                         <p className="text-[11px] text-slate-600 leading-relaxed">
-                          بنك الأخطاء وسجل الامتحانات وتعديلات الكلمات بتتحفظ تلقائياً جوه الـ Google Sheet بتاعك وتتزامن بين الآيفون واللابتوب.
+                          ${T('بنك الأخطاء وسجل الامتحانات وتعديلات الكلمات بتتحفظ تلقائياً جوه الـ Google Sheet بتاعك وتتزامن بين الآيفون واللابتوب.')}
                         </p>
                         <button
                           type="button"
                           onClick=${() => {
                             onClearPin();
-                            showToast('تم إيقاف الحفظ السحابي على هذا الجهاز');
+                            showToast(T('تم إيقاف الحفظ السحابي على هذا الجهاز'));
                           }}
                           className="text-[11px] font-semibold text-slate-500 hover:text-red-600 underline"
                         >
-                          تغيير أو إيقاف الرمز السري على هذا الجهاز
+                          ${T('تغيير أو إيقاف الرمز السري على هذا الجهاز')}
                         </button>
                       `
                     : html`
                         <p className="text-[11px] text-slate-600 leading-relaxed">
-                          أدخل الرمز السري (PIN) مرة واحدة على هذا الجهاز لحفظ بنك الأخطاء وسجل الامتحانات والكلمات الجديدة مباشرة في Google Sheet.
+                          ${T('أدخل الرمز السري (PIN) مرة واحدة على هذا الجهاز لحفظ بنك الأخطاء وسجل الامتحانات والكلمات الجديدة مباشرة في Google Sheet.')}
                         </p>
                         <form onSubmit=${handleSubmitPin} className="flex items-center gap-2">
                           <input
@@ -9622,7 +9710,7 @@
                             inputMode="numeric"
                             value=${pinInput}
                             onChange=${(e) => setPinInput(e.target.value)}
-                            placeholder="أدخل الرمز السري (PIN)"
+                            placeholder=${T('أدخل الرمز السري (PIN)')}
                             className="flex-1 px-3 py-2 rounded-xl border border-black/[0.15] bg-white text-sm font-mono"
                           />
                           <button
@@ -9631,7 +9719,7 @@
                             style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                             className="px-4 py-2 rounded-xl text-xs font-bold shadow-xs disabled:opacity-50 whitespace-nowrap"
                           >
-                            ${pinBusy ? 'تحقق...' : 'تفعيل'}
+                            ${pinBusy ? T('تحقق...') : T('تفعيل')}
                           </button>
                         </form>
                         ${pinError && html`<div className="text-[11px] text-red-700 font-bold">${pinError}</div>`}
@@ -9639,12 +9727,12 @@
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-black/[0.06]">
-                  <div><strong>المفردات والجمل:</strong> ${items.length}</div>
-                  <div><strong>الحروف الصوتية:</strong> ${phoneticsItems.length}</div>
-                  <div><strong>الفوائد اللغوية:</strong> ${linguisticNotes.length}</div>
-                  <div><strong>بنك الأخطاء (نشط):</strong> ${activeMistakes.length}</div>
-                  <div><strong>سجل الامتحانات:</strong> ${examHistory.length}</div>
-                  <div><strong>إجمالي الأخطاء المسجلة:</strong> ${totalWrongCount}</div>
+                  <div><strong>${T('المفردات والجمل:')}</strong> ${items.length}</div>
+                  <div><strong>${T('الحروف الصوتية:')}</strong> ${phoneticsItems.length}</div>
+                  <div><strong>${T('الفوائد اللغوية:')}</strong> ${linguisticNotes.length}</div>
+                  <div><strong>${T('بنك الأخطاء (نشط):')}</strong> ${activeMistakes.length}</div>
+                  <div><strong>${T('سجل الامتحانات:')}</strong> ${examHistory.length}</div>
+                  <div><strong>${T('إجمالي الأخطاء المسجلة:')}</strong> ${totalWrongCount}</div>
                 </div>
 
                 <div className="space-y-2">
@@ -9667,20 +9755,20 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>تحديث نسخة التطبيق (${window.__APP_VERSION__ || 'v1.30'})</span>
+                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.32' })}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick=${() => {
                       window.AppStorage.exportBackupJson(data, examHistory, mistakesMap, progress, safeVideos);
-                      showToast('تم تنزيل النسخة الاحتياطية (JSON)');
+                      showToast(T('تم تنزيل النسخة الاحتياطية (JSON)'));
                     }}
                     style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${Download} className="w-4 h-4" />
-                    <span>تصدير نسخة احتياطية (JSON)</span>
+                    <span>${T('تصدير نسخة احتياطية (JSON)')}</span>
                   </button>
 
                   <input
@@ -9697,7 +9785,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${Upload} className="w-4 h-4" />
-                    <span>استيراد نسخة احتياطية</span>
+                    <span>${T('استيراد نسخة احتياطية')}</span>
                   </button>
 
                   <button
@@ -9705,18 +9793,18 @@
                     onClick=${() => {
                       if (
                         window.confirm(
-                          'هل تريد استعادة النسخة المدمجة ومسح التعديلات المحلية؟ يمكنك التحديث بعدها من الشيت.'
+                          T('هل تريد استعادة النسخة المدمجة ومسح التعديلات المحلية؟ يمكنك التحديث بعدها من الشيت.')
                         )
                       ) {
                         onResetSnapshot();
                         setDataModalOpen(false);
-                        showToast('تمت إعادة الضبط بنجاح');
+                        showToast(T('تمت إعادة الضبط بنجاح'));
                       }
                     }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-red-200 text-red-700 hover:bg-red-50"
                   >
                     <${RotateCcw} className="w-4 h-4" />
-                    <span>إعادة ضبط البيانات المحلية</span>
+                    <span>${T('إعادة ضبط البيانات المحلية')}</span>
                   </button>
                 </div>
               </div>
@@ -9727,7 +9815,7 @@
           ${translatorOpen &&
           (() => {
             const langLabel = (code) =>
-              code === 'de' ? 'الألمانية (DE)' : code === 'ar' ? 'العربية (AR)' : 'الإنجليزية (EN)';
+              code === 'de' ? T('الألمانية (DE)') : code === 'ar' ? T('العربية (AR)') : T('الإنجليزية (EN)');
             const langShort = (code) => (code === 'de' ? 'DE' : code === 'ar' ? 'AR' : 'EN');
 
             let resolvedDe = '';
@@ -9773,9 +9861,9 @@
                         <${Languages} className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-base font-bold leading-tight truncate">المترجم الفوري</h3>
+                        <h3 className="text-base font-bold leading-tight truncate">${T('المترجم الفوري')}</h3>
                         <p className="text-[11px] text-slate-500 truncate">
-                          قاموسك الشخصي أولاً + ترجمة أونلاين فورية
+                          ${T('قاموسك الشخصي أولاً + ترجمة أونلاين فورية')}
                         </p>
                       </div>
                     </div>
@@ -9783,7 +9871,7 @@
                       type="button"
                       onClick=${() => setTranslatorOpen(false)}
                       className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"
-                      title="إغلاق (Esc)"
+                      title=${T('إغلاق (Esc)')}
                     >
                       <${X} className="w-5 h-5" />
                     </button>
@@ -9797,15 +9885,15 @@
                       className="p-2 rounded-2xl flex items-center gap-2"
                     >
                       <select
-                        aria-label="لغة المصدر"
+                        aria-label=${T('لغة المصدر')}
                         value=${trFrom}
                         onChange=${(e) => handleChangeTrFrom(e.target.value)}
                         style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                         className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-black/[0.1] text-xs sm:text-sm font-bold"
                       >
-                        <option value="de">الألمانية (DE)</option>
-                        <option value="ar">العربية (AR)</option>
-                        <option value="en">الإنجليزية (EN)</option>
+                        <option value="de">${T('الألمانية (DE)')}</option>
+                        <option value="ar">${T('العربية (AR)')}</option>
+                        <option value="en">${T('الإنجليزية (EN)')}</option>
                       </select>
 
                       <button
@@ -9813,21 +9901,21 @@
                         onClick=${handleSwapTrLangs}
                         style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                         className="p-2 rounded-xl border border-black/[0.1] hover:opacity-90 shrink-0"
-                        title="تبديل اللغتين"
+                        title=${T('تبديل اللغتين')}
                       >
                         <${ArrowLeftRight} className="w-4 h-4" />
                       </button>
 
                       <select
-                        aria-label="لغة الترجمة"
+                        aria-label=${T('لغة الترجمة')}
                         value=${trTo}
                         onChange=${(e) => handleChangeTrTo(e.target.value)}
                         style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                         className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-black/[0.1] text-xs sm:text-sm font-bold"
                       >
-                        <option value="ar">العربية (AR)</option>
-                        <option value="de">الألمانية (DE)</option>
-                        <option value="en">الإنجليزية (EN)</option>
+                        <option value="ar">${T('العربية (AR)')}</option>
+                        <option value="de">${T('الألمانية (DE)')}</option>
+                        <option value="en">${T('الإنجليزية (EN)')}</option>
                       </select>
                     </div>
 
@@ -9857,10 +9945,10 @@
                           }}
                           placeholder=${
                             trFrom === 'de'
-                              ? 'اكتب كلمة أو جملة بالألمانية (أو بالعربية للتحويل التلقائي)...'
+                              ? T('اكتب كلمة أو جملة بالألمانية (أو بالعربية للتحويل التلقائي)...')
                               : trFrom === 'ar'
-                              ? 'اكتب كلمة أو جملة بالعربية لترجمتها...'
-                              : 'Type an English word or phrase...'
+                              ? T('اكتب كلمة أو جملة بالعربية لترجمتها...')
+                              : T('اكتب كلمة أو جملة للترجمة...')
                           }
                           className=${`w-full py-2.5 rounded-2xl border border-black/[0.15] text-sm sm:text-base font-medium focus:outline-none focus:border-teal-600 resize-none ${
                             trFrom === 'ar' ? 'pr-3.5 pl-9' : 'pl-3.5 pr-9'
@@ -9879,7 +9967,7 @@
                             className=${`absolute top-2 ${
                               trFrom === 'ar' ? 'left-2' : 'right-2'
                             } p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/[0.05]`}
-                            title="مسح النص"
+                            title=${T('مسح النص')}
                           >
                             <${X} className="w-4 h-4" />
                           </button>
@@ -9912,10 +10000,10 @@
                               onClick=${() => speakGerman(trQuery.trim())}
                               style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold hover:opacity-90"
-                              title="استماع للنص الألماني"
+                              title=${T('استماع للنص الألماني')}
                             >
                               <${Volume2} className="w-3.5 h-3.5" />
-                              <span>نطق</span>
+                              <span>${T('نطق')}</span>
                             </button>
                           `}
                         </div>
@@ -9929,8 +10017,8 @@
                           className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:opacity-95 disabled:opacity-50"
                         >
                           ${trLoading
-                            ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>جاري الترجمة...</span>`
-                            : html`<${Sparkles} className="w-4 h-4" /><span>ترجم الآن</span>`}
+                            ? html`<${RefreshCw} className="w-4 h-4 animate-spin" /><span>${T('جاري الترجمة...')}</span>`
+                            : html`<${Sparkles} className="w-4 h-4" /><span>${T('ترجم الآن')}</span>`}
                         </button>
                       </div>
                     </form>
@@ -9960,7 +10048,7 @@
                       >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span className="text-[11px] font-bold text-slate-600">
-                            ${langLabel(trResult.from)} ← ${langLabel(trResult.to)}
+                            ${langLabel(trResult.from)} ${isRtl ? '←' : '→'} ${langLabel(trResult.to)}
                           </span>
                           <span
                             style=${
@@ -9999,7 +10087,7 @@
                                 }}
                                 style=${{ backgroundColor: THEME.card, color: THEME.primary }}
                                 className="p-2 rounded-xl border border-black/[0.08] hover:opacity-90"
-                                title="استماع للنطق بالألمانية"
+                                title=${T('استماع للنطق بالألمانية')}
                               >
                                 <${Volume2} className="w-4 h-4" />
                               </button>
@@ -10013,7 +10101,7 @@
                                 }}
                                 style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                 className="px-2 py-2 rounded-xl border border-black/[0.08] text-xs font-bold hover:opacity-90"
-                                title="استماع بطيء"
+                                title=${T('استماع بطيء')}
                               >
                                 🐢
                               </button>
@@ -10064,7 +10152,7 @@
                               ${w.plural &&
                               html`
                                 <div className="text-[11px] text-slate-600 font-medium">
-                                  الجمع: <span dir="ltr" className="font-bold">die ${w.plural}</span>
+                                  ${T('الجمع:')} <span dir="ltr" className="font-bold">die ${w.plural}</span>
                                 </div>
                               `}
                             </div>
@@ -10098,7 +10186,7 @@
                         trResult.alternates.length > 0 &&
                         html`
                           <div className="space-y-1">
-                            <div className="text-[11px] font-semibold text-slate-500">معانٍ أخرى محتملة:</div>
+                            <div className="text-[11px] font-semibold text-slate-500">${T('معانٍ أخرى محتملة:')}</div>
                             <div className="flex flex-wrap gap-1.5">
                               ${trResult.alternates.map(
                                 (alt, idx) => html`
@@ -10134,12 +10222,12 @@
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs hover:opacity-95"
                             >
                               <${Plus} className="w-3.5 h-3.5" />
-                              <span>أضفها لقاموسي (Google Sheet)</span>
+                              <span>${T('أضفها لقاموسي (Google Sheet)')}</span>
                             </button>
                             ${trResult.providerCode === 'mymemory' &&
                             html`
                               <span className="text-[10px] text-slate-500">
-                                للترقية لـ Google Translate الرسمي: حدّث Code.gs
+                                ${T('للترقية لـ Google Translate الرسمي: حدّث Code.gs')}
                               </span>
                             `}
                           </div>
@@ -10154,9 +10242,9 @@
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold flex items-center gap-1.5" style=${{ color: THEME.primary }}>
                             <${BookOpen} className="w-3.5 h-3.5" />
-                            <span>من قاموسك الشخصي (${trLocalMatches.length})</span>
+                            <span>${T('من قاموسك الشخصي ({n})', { n: trLocalMatches.length })}</span>
                           </span>
-                          <span className="text-[10px] text-slate-500">موجود بالفعل في الشيت ✓</span>
+                          <span className="text-[10px] text-slate-500">${T('موجود بالفعل في الشيت ✓')}</span>
                         </div>
 
                         <div className="space-y-2">
@@ -10181,7 +10269,7 @@
                                       }
                                       style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                       className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
-                                      title="استماع للنطق"
+                                      title=${T('استماع للنطق')}
                                     >
                                       <${Volume2} className="w-3.5 h-3.5" />
                                     </button>
@@ -10202,7 +10290,7 @@
                                 </div>
 
                                 <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                                  <span className="font-bold text-slate-800">${it.arabic}</span>
+                                  <span dir="rtl" className="font-bold text-slate-800">${it.arabic}</span>
                                   ${it.english &&
                                   html`
                                     <span dir="ltr" className="text-slate-500 font-medium">${it.english}</span>
@@ -10212,7 +10300,7 @@
                                 ${it.ipa &&
                                 html`
                                   <div className="text-[11px] text-teal-800 font-medium">
-                                    النطق: ${renderPhoneticText(it.ipa)}
+                                    ${T('النطق: ')}${renderPhoneticText(it.ipa)}
                                   </div>
                                 `}
 
@@ -10245,7 +10333,7 @@
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
                             <${History} className="w-3.5 h-3.5" />
-                            <span>آخر الترجمات (${trHistory.length})</span>
+                            <span>${T('آخر الترجمات ({n})', { n: trHistory.length })}</span>
                           </span>
                           <button
                             type="button"
@@ -10256,7 +10344,7 @@
                             }}
                             className="text-[11px] text-slate-400 hover:text-red-600 font-semibold"
                           >
-                            مسح السجل
+                            ${T('مسح السجل')}
                           </button>
                         </div>
 
@@ -10277,7 +10365,7 @@
                                     setTrTo(h.to);
                                     handleRunTranslate({ text: h.query, from: h.from, to: h.to });
                                   }}
-                                  className="flex-1 min-w-0 text-right bg-transparent border-0 p-0 shadow-none"
+                                  className=${`flex-1 min-w-0 ${isRtl ? 'text-right' : 'text-left'} bg-transparent border-0 p-0 shadow-none`}
                                 >
                                   <div className="flex items-center gap-1.5 text-xs font-bold truncate">
                                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/[0.05] text-slate-600 shrink-0">
@@ -10301,7 +10389,7 @@
                                     onClick=${() => speakGerman(hDe)}
                                     style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
                                     className="p-1.5 rounded-lg hover:opacity-90 shrink-0"
-                                    title="استماع"
+                                    title=${T('استماع')}
                                   >
                                     <${Volume2} className="w-3.5 h-3.5" />
                                   </button>
@@ -10324,6 +10412,7 @@
 
   function AppShell() {
     const [themeMode, setThemeMode] = useState(() => window.AppStorage.loadTheme());
+    const [uiLang, setUiLang] = useState(() => (window.AppI18n ? window.AppI18n.getLang() : 'ar'));
     const [progress, setProgressState] = useState(() => window.AppStorage.loadProgress());
     const [dataset, setDataset] = useState(() => window.AppStorage.loadInitialData());
     const [mistakesMap, setMistakesMapState] = useState(() => window.AppStorage.loadMistakes());
@@ -10344,6 +10433,13 @@
 
     const handleToggleTheme = () => {
       setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    };
+
+    const handleChangeLang = (nextLang) => {
+      const applied = window.AppI18n ? window.AppI18n.setLang(nextLang) : nextLang;
+      setUiLang(applied);
+      const info = window.AppI18n ? window.AppI18n.getLangInfo(applied) : { label: applied };
+      flashShellToast(T('تم تغيير اللغة إلى {l} ✓', { l: info.label }));
     };
 
     const setProgress = (updater) => {
@@ -10417,7 +10513,7 @@
       window.AppStorage.saveCloudPin('');
       setCloudPin('');
       cloudPinRef.current = '';
-      flashShellToast('الرمز السري تغيّر — أدخل الرمز الجديد لتفعيل الحفظ السحابي');
+      flashShellToast(T('الرمز السري تغيّر — أدخل الرمز الجديد لتفعيل الحفظ السحابي'));
     };
 
     const pushCloudMistakes = (nextMap) => {
@@ -10503,9 +10599,9 @@
         setSyncState((prev) => ({
           ...prev,
           status: 'offline',
-          error: silent ? null : 'أنت غير متصل بالإنترنت حالياً — يتم عرض آخر نسخة محفوظة.',
+          error: silent ? null : T('أنت غير متصل بالإنترنت حالياً — يتم عرض آخر نسخة محفوظة.'),
         }));
-        if (!silent) flashShellToast('لا يوجد اتصال بالإنترنت — يتم عرض النسخة المحفوظة');
+        if (!silent) flashShellToast(T('لا يوجد اتصال بالإنترنت — يتم عرض النسخة المحفوظة'));
         return;
       }
 
@@ -10593,15 +10689,15 @@
         });
 
         if (!silent) {
-          flashShellToast('تمت المزامنة بنجاح مع Google Sheet ✓');
+          flashShellToast(T('تمت المزامنة بنجاح مع Google Sheet ✓'));
         } else if (prevCount > 0 && nextCount > prevCount) {
           const diff = nextCount - prevCount;
-          flashShellToast(`تم تحديث البيانات تلقائياً من الشيت (+${diff} صف جديد)`);
+          flashShellToast(T('تم تحديث البيانات تلقائياً من الشيت (+{n} صف جديد)', { n: diff }));
         }
       } catch (err) {
-        const msg = err && err.message ? err.message : 'تعذر الاتصال بـ Google Sheet';
+        const msg = err && err.message ? err.message : T('تعذر الاتصال بـ Google Sheet');
         setSyncState((prev) => ({ ...prev, status: 'error', error: msg }));
-        if (!silent) flashShellToast('تعذر التحديث من Google Sheet');
+        if (!silent) flashShellToast(T('تعذر التحديث من Google Sheet'));
       }
     };
 
@@ -10639,8 +10735,8 @@
         return { ok: true };
       } catch (err) {
         const msg = err && String(err.message) === 'INVALID_PIN'
-          ? 'الرمز السري غير صحيح — تأكد من الرقم وحاول مجدداً'
-          : 'تعذر الاتصال بـ Google Sheet، تأكد من الإنترنت';
+          ? T('الرمز السري غير صحيح — تأكد من الرقم وحاول مجدداً')
+          : T('تعذر الاتصال بـ Google Sheet، تأكد من الإنترنت');
         return { ok: false, error: msg };
       }
     };
@@ -10700,7 +10796,7 @@
       if (rangeIndex === 1 && cloudPinRef.current) {
         setCloudSaving(true);
         window.SheetSync.postCloudAction('update_vocab', { rowIndex, row: rowArr }, cloudPinRef.current)
-          .then(() => flashShellToast('تم حفظ التعديل في Google Sheet ✓'))
+          .then(() => flashShellToast(T('تم حفظ التعديل في Google Sheet ✓')))
           .catch(() => {})
           .finally(() => setCloudSaving(false));
       }
@@ -10772,7 +10868,7 @@
           { row: rowArr, targetLesson, createNewLesson },
           cloudPinRef.current
         )
-          .then(() => flashShellToast('تمت إضافة الكلمة في Google Sheet مباشرة ✓'))
+          .then(() => flashShellToast(T('تمت إضافة الكلمة في Google Sheet مباشرة ✓')))
           .catch(() => {
             const prevLocals = window.AppStorage.loadLocalAdditions();
             window.AppStorage.saveLocalAdditions([...prevLocals, [...rowArr]]);
@@ -10809,7 +10905,7 @@
       if (rangeIndex === 1 && cloudPinRef.current) {
         setCloudSaving(true);
         window.SheetSync.postCloudAction('delete_vocab', { rowIndex }, cloudPinRef.current)
-          .then(() => flashShellToast('تم حذف الصف من Google Sheet ✓'))
+          .then(() => flashShellToast(T('تم حذف الصف من Google Sheet ✓')))
           .catch(() => {})
           .finally(() => setCloudSaving(false));
       }
@@ -10843,7 +10939,7 @@
             style=${{ backgroundColor: activeTheme.fg, color: activeTheme.card }}
             className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-xl border border-black/10 flex items-center gap-3 text-xs sm:text-sm font-semibold max-w-[92vw]"
           >
-            <span className="truncate">يتوفر تحديث جديد للتطبيق</span>
+            <span className="truncate">${T('يتوفر تحديث جديد للتطبيق')}</span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
@@ -10851,14 +10947,14 @@
                 style=${{ backgroundColor: activeTheme.primary, color: '#FFFFFF' }}
                 className="px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap"
               >
-                تحديث الآن
+                ${T('تحديث الآن')}
               </button>
               <button
                 type="button"
                 onClick=${() => setPendingAppUpdate(false)}
                 className="px-2 py-1 rounded-xl text-xs opacity-75 hover:opacity-100 whitespace-nowrap"
               >
-                لاحقاً
+                ${T('لاحقاً')}
               </button>
             </div>
           </div>
@@ -10883,6 +10979,8 @@
           onClearPin=${handleClearPin}
           themeMode=${themeMode}
           onToggleTheme=${handleToggleTheme}
+          uiLang=${uiLang}
+          onChangeLang=${handleChangeLang}
           progress=${progress}
           setProgress=${setProgress}
           videos=${videos}

@@ -85,7 +85,9 @@
   function getLast7Days(dailyLog) {
     const log = dailyLog || {};
     const now = new Date();
-    const fmt = new Intl.DateTimeFormat('ar-EG', { weekday: 'short' });
+    const locale = window.AppI18n ? window.AppI18n.getLocale() : 'ar-EG';
+    const todayLabel = window.AppI18n ? window.AppI18n.t('اليوم') : 'اليوم';
+    const fmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
     const days = [];
     for (let i = -6; i <= 0; i++) {
       const d = new Date(now.getTime());
@@ -94,7 +96,7 @@
       const entry = log[key] || { answered: 0, correct: 0 };
       days.push({
         key,
-        label: i === 0 ? 'اليوم' : fmt.format(d),
+        label: i === 0 ? todayLabel : fmt.format(d),
         answered: entry.answered || 0,
         correct: entry.correct || 0,
         isToday: i === 0,

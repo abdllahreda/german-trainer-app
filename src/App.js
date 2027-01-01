@@ -203,6 +203,26 @@
     }
   }
 
+  // Detect whether a sheet/content string is predominantly Arabic vs German/Latin.
+  // Text inside parentheses (e.g. "Apfel (أَپْفِل)") is ignored so German examples stay LTR
+  // while Arabic explanations/notes (even when citing a German word) align cleanly RTL.
+  function isArabicContent(str) {
+    const raw = String(str || '').trim();
+    if (!raw) return false;
+    const outsideParen = raw.replace(/\([^)]*\)/g, ' ');
+    const arOut = (outsideParen.match(/[\u0600-\u06FF]/g) || []).length;
+    const latOut = (outsideParen.match(/[A-Za-zÄÖÜäöüß]/g) || []).length;
+    if (arOut === 0) return false;
+    if (latOut === 0) return true;
+    const firstAr = outsideParen.search(/[\u0600-\u06FF]/);
+    const firstLat = outsideParen.search(/[A-Za-zÄÖÜäöüß]/);
+    return firstAr < firstLat || arOut >= latOut;
+  }
+
+  function stripLabelColon(label) {
+    return String(label || '').replace(/[:：]\s*$/, '').trim();
+  }
+
   // Speak a blanked "missing word" sentence without spoiling the answer:
   // speaks the visible chunks only, pausing silently for 600ms where "_____" appears.
   function speakGermanWithBlank(blankedText, rate = 0.92) {
@@ -6266,38 +6286,84 @@
                               })()}
 
                               ${(currentQuestion.item.sheetPron || currentQuestion.item.sheetMeaning) &&
-                              html`
-                                <div dir="rtl" className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg text-right">
-                                  ${currentQuestion.item.sheetPron &&
-                                  html`
-                                    <span>
-                                      <strong>${T('النطق في الورقة: ')}</strong>
-                                      ${currentQuestion.item.sheetPron}
-                                    </span>
-                                  `}
-                                  ${currentQuestion.item.sheetMeaning &&
-                                  html`
-                                    <span>
-                                      <strong>${T('المعنى في الورقة: ')}</strong>
-                                      ${currentQuestion.item.sheetMeaning}
-                                    </span>
-                                  `}
-                                </div>
-                              `}
+                              (isRtl
+                                ? html`
+                                    <div dir="rtl" className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg text-right">
+                                      ${currentQuestion.item.sheetPron &&
+                                      html`
+                                        <span>
+                                          <strong>${T('النطق في الورقة: ')}</strong>
+                                          ${currentQuestion.item.sheetPron}
+                                        </span>
+                                      `}
+                                      ${currentQuestion.item.sheetMeaning &&
+                                      html`
+                                        <span>
+                                          <strong>${T('المعنى في الورقة: ')}</strong>
+                                          ${currentQuestion.item.sheetMeaning}
+                                        </span>
+                                      `}
+                                    </div>
+                                  `
+                                : html`
+                                    <div dir="ltr" className="space-y-1 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg text-left">
+                                      ${currentQuestion.item.sheetPron &&
+                                      html`
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <strong className="shrink-0">${stripLabelColon(T('النطق في الورقة: '))}</strong>
+                                          <span
+                                            dir=${isArabicContent(currentQuestion.item.sheetPron) ? 'rtl' : 'ltr'}
+                                            className=${isArabicContent(currentQuestion.item.sheetPron) ? 'text-right' : 'text-left'}
+                                          >
+                                            ${currentQuestion.item.sheetPron}
+                                          </span>
+                                        </div>
+                                      `}
+                                      ${currentQuestion.item.sheetMeaning &&
+                                      html`
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <strong className="shrink-0">${stripLabelColon(T('المعنى في الورقة: '))}</strong>
+                                          <span
+                                            dir=${isArabicContent(currentQuestion.item.sheetMeaning) ? 'rtl' : 'ltr'}
+                                            className=${isArabicContent(currentQuestion.item.sheetMeaning) ? 'text-right' : 'text-left'}
+                                          >
+                                            ${currentQuestion.item.sheetMeaning}
+                                          </span>
+                                        </div>
+                                      `}
+                                    </div>
+                                  `)}
 
                               ${currentQuestion.item.notes &&
                               (() => {
                                 const fbTone = getNoteToneStyle(currentQuestion.item, isDark, false);
+                                const noteIsAr = isArabicContent(currentQuestion.item.notes);
+                                if (isRtl) {
+                                  return html`
+                                    <div dir="rtl" className="flex items-start gap-2 text-right">
+                                      <${Info}
+                                        className="w-4 h-4 shrink-0 mt-0.5"
+                                        style=${{ color: fbTone.accentColor }}
+                                      />
+                                      <span className="flex-1">
+                                        <strong>${T('ملاحظة المعلم: ')}</strong>
+                                        ${currentQuestion.item.notes}
+                                      </span>
+                                    </div>
+                                  `;
+                                }
                                 return html`
-                                  <div dir="rtl" className="flex items-start gap-2 text-right">
-                                    <${Info}
-                                      className="w-4 h-4 shrink-0 mt-0.5"
-                                      style=${{ color: fbTone.accentColor }}
-                                    />
-                                    <span className="flex-1">
-                                      <strong>${T('ملاحظة المعلم: ')}</strong>
+                                  <div dir="ltr" className="space-y-1 text-left">
+                                    <div className="flex items-center gap-1.5 text-xs font-bold" style=${{ color: fbTone.accentColor }}>
+                                      <${Info} className="w-3.5 h-3.5 shrink-0" />
+                                      <span>${stripLabelColon(T('ملاحظة المعلم: '))}</span>
+                                    </div>
+                                    <p
+                                      dir=${noteIsAr ? 'rtl' : 'ltr'}
+                                      className=${`text-xs sm:text-sm leading-relaxed ${noteIsAr ? 'text-right' : 'text-left'}`}
+                                    >
                                       ${currentQuestion.item.notes}
-                                    </span>
+                                    </p>
                                   </div>
                                 `;
                               })()}
@@ -6711,7 +6777,12 @@
 
                               ${m.notes &&
                               html`
-                                <p dir="rtl" className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed text-right">
+                                <p
+                                  dir=${isArabicContent(m.notes) ? 'rtl' : 'ltr'}
+                                  className=${`text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed ${
+                                    isArabicContent(m.notes) ? 'text-right' : 'text-left'
+                                  }`}
+                                >
                                   ${m.notes}
                                 </p>
                               `}
@@ -7505,10 +7576,10 @@
                                             ${isPopoverOpen &&
                                             renderPortaledPopover(html`
                                               <div
-                                                dir="rtl"
+                                                dir=${isRtl ? 'rtl' : 'ltr'}
                                                 onClick=${(e) => e.stopPropagation()}
                                                 style=${getFixedPopoverStyle(activeNotePopover, noteTone.borderColor)}
-                                                className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
+                                                className=${`note-floating-popover rounded-2xl border p-3 shadow-2xl ${isRtl ? 'text-right' : 'text-left'} space-y-2`}
                                               >
                                                 <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                                   <div className="min-w-0">
@@ -7516,7 +7587,7 @@
                                                       <${Info} className="w-3.5 h-3.5 shrink-0" />
                                                       <span>${noteTone.title}</span>
                                                     </span>
-                                                    <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                                    <div dir="auto" className="text-[10px] text-slate-500 truncate mt-0.5">
                                                       ${it.category} • ${shortLesson}
                                                     </div>
                                                   </div>
@@ -7530,18 +7601,50 @@
                                                   </button>
                                                 </div>
                                                 ${it.notes &&
-                                                html`<p className="text-xs font-medium text-slate-800 leading-relaxed">${it.notes}</p>`}
+                                                html`
+                                                  <p
+                                                    dir=${isArabicContent(it.notes) ? 'rtl' : 'ltr'}
+                                                    className=${`text-xs font-medium text-slate-800 leading-relaxed ${
+                                                      isArabicContent(it.notes) ? 'text-right' : 'text-left'
+                                                    }`}
+                                                  >
+                                                    ${it.notes}
+                                                  </p>
+                                                `}
                                                 ${verbConj && renderConjugationMiniTable(verbConj, null, true)}
                                                 ${(it.sheetPron || it.sheetMeaning) &&
-                                                html`
-                                                  <div
-                                                    style=${{ backgroundColor: THEME.lane }}
-                                                    className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
-                                                  >
-                                                    ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
-                                                    ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
-                                                  </div>
-                                                `}
+                                                (isRtl
+                                                  ? html`
+                                                      <div
+                                                        style=${{ backgroundColor: THEME.lane }}
+                                                        className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                                      >
+                                                        ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                                        ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
+                                                      </div>
+                                                    `
+                                                  : html`
+                                                      <div
+                                                        dir="ltr"
+                                                        style=${{ backgroundColor: THEME.lane }}
+                                                        className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl space-y-0.5 text-left"
+                                                      >
+                                                        ${it.sheetPron &&
+                                                        html`
+                                                          <div className="flex items-baseline justify-between gap-2">
+                                                            <strong className="shrink-0">${stripLabelColon(T('نطق الورقة:'))}</strong>
+                                                            <span dir=${isArabicContent(it.sheetPron) ? 'rtl' : 'ltr'}>${it.sheetPron}</span>
+                                                          </div>
+                                                        `}
+                                                        ${it.sheetMeaning &&
+                                                        html`
+                                                          <div className="flex items-baseline justify-between gap-2">
+                                                            <strong className="shrink-0">${stripLabelColon(T('معنى الورقة:'))}</strong>
+                                                            <span dir=${isArabicContent(it.sheetMeaning) ? 'rtl' : 'ltr'}>${it.sheetMeaning}</span>
+                                                          </div>
+                                                        `}
+                                                      </div>
+                                                    `)}
                                               </div>
                                             `)}
                                           </div>
@@ -7863,10 +7966,10 @@
                                     ${isPopoverOpen &&
                                     renderPortaledPopover(html`
                                       <div
-                                        dir="rtl"
+                                        dir=${isRtl ? 'rtl' : 'ltr'}
                                         onClick=${(e) => e.stopPropagation()}
                                         style=${getFixedPopoverStyle(activeNotePopover, noteTone.borderColor)}
-                                        className="note-floating-popover rounded-2xl border p-3 shadow-2xl text-right space-y-2"
+                                        className=${`note-floating-popover rounded-2xl border p-3 shadow-2xl ${isRtl ? 'text-right' : 'text-left'} space-y-2`}
                                       >
                                         <div className="flex items-center justify-between gap-2 pb-1 border-b border-black/[0.08]">
                                           <div className="min-w-0">
@@ -7874,7 +7977,7 @@
                                               <${Info} className="w-3.5 h-3.5 shrink-0" />
                                               <span>${noteTone.title}</span>
                                             </span>
-                                            <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                            <div dir="auto" className="text-[10px] text-slate-500 truncate mt-0.5">
                                               ${it.category} • ${shortLesson}
                                             </div>
                                           </div>
@@ -7890,7 +7993,12 @@
 
                                         ${it.notes &&
                                         html`
-                                          <p className="text-xs font-medium text-slate-800 leading-relaxed">
+                                          <p
+                                            dir=${isArabicContent(it.notes) ? 'rtl' : 'ltr'}
+                                            className=${`text-xs font-medium text-slate-800 leading-relaxed ${
+                                              isArabicContent(it.notes) ? 'text-right' : 'text-left'
+                                            }`}
+                                          >
                                             ${it.notes}
                                           </p>
                                         `}
@@ -7898,15 +8006,38 @@
                                         ${verbConj && renderConjugationMiniTable(verbConj, null, true)}
 
                                         ${(it.sheetPron || it.sheetMeaning) &&
-                                        html`
-                                          <div
-                                            style=${{ backgroundColor: THEME.lane }}
-                                            className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
-                                          >
-                                            ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
-                                            ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
-                                          </div>
-                                        `}
+                                        (isRtl
+                                          ? html`
+                                              <div
+                                                style=${{ backgroundColor: THEME.lane }}
+                                                className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
+                                              >
+                                                ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                                ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
+                                              </div>
+                                            `
+                                          : html`
+                                              <div
+                                                dir="ltr"
+                                                style=${{ backgroundColor: THEME.lane }}
+                                                className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl space-y-0.5 text-left"
+                                              >
+                                                ${it.sheetPron &&
+                                                html`
+                                                  <div className="flex items-baseline justify-between gap-2">
+                                                    <strong className="shrink-0">${stripLabelColon(T('نطق الورقة:'))}</strong>
+                                                    <span dir=${isArabicContent(it.sheetPron) ? 'rtl' : 'ltr'}>${it.sheetPron}</span>
+                                                  </div>
+                                                `}
+                                                ${it.sheetMeaning &&
+                                                html`
+                                                  <div className="flex items-baseline justify-between gap-2">
+                                                    <strong className="shrink-0">${stripLabelColon(T('معنى الورقة:'))}</strong>
+                                                    <span dir=${isArabicContent(it.sheetMeaning) ? 'rtl' : 'ltr'}>${it.sheetMeaning}</span>
+                                                  </div>
+                                                `}
+                                              </div>
+                                            `)}
                                       </div>
                                     `)}
                                   </div>
@@ -8269,16 +8400,20 @@
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       ${filteredPhonetics.map((it) => {
                         const speakLetter = it.symbol.split(/[\s/]+/)[0] || it.symbol;
+                        const exIsAr = isArabicContent(it.example);
+                        const rulesIsAr = isArabicContent(it.rules);
+                        const sheetPronIsAr = isArabicContent(it.sheetPron);
                         return html`
                           <div
                             key=${it.index_}
                             className="app-card bg-white rounded-2xl border p-4 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-2.5">
-                              <div dir="rtl" className="flex items-center justify-between gap-2 text-right">
+                              <div className="flex items-center justify-between gap-2">
                                 <span
+                                  dir=${isArabicContent(it.section) ? 'rtl' : 'ltr'}
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-right"
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
                                 >
                                   ${it.section}
                                 </span>
@@ -8318,34 +8453,86 @@
                               `}
 
                               ${it.sheetPron &&
-                              html`
-                                <div dir="rtl" className="text-xs text-slate-500 text-right">
-                                  <strong>${T('النطق في الورقة: ')}</strong>
-                                  ${it.sheetPron}
-                                </div>
-                              `}
+                              (isRtl
+                                ? html`
+                                    <div dir="rtl" className="text-xs text-slate-500 text-right">
+                                      <strong>${T('النطق في الورقة: ')}</strong>
+                                      ${it.sheetPron}
+                                    </div>
+                                  `
+                                : html`
+                                    <div dir="ltr" className="flex items-baseline justify-between gap-2 text-xs text-slate-500 text-left">
+                                      <strong className="shrink-0">${stripLabelColon(T('النطق في الورقة: '))}</strong>
+                                      <span dir=${sheetPronIsAr ? 'rtl' : 'ltr'} className=${sheetPronIsAr ? 'text-right' : 'text-left'}>
+                                        ${it.sheetPron}
+                                      </span>
+                                    </div>
+                                  `)}
 
                               ${it.example &&
-                              html`
-                                <div dir="rtl" className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl text-right">
-                                  <div className="text-xs font-semibold text-slate-800">
-                                    <span className="text-slate-500">${T('مثال: ')}</span>
-                                    <span dir="auto">${it.example}</span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
-                                    style=${{ backgroundColor: THEME.card, color: THEME.primary }}
-                                    className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
-                                    title=${T('استماع للمثال')}
-                                  >
-                                    <${Volume2} className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              `}
+                              (isRtl
+                                ? html`
+                                    <div dir="rtl" className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl text-right">
+                                      <div className="text-xs font-semibold text-slate-800">
+                                        <span className="text-slate-500">${T('مثال: ')}</span>
+                                        <span dir=${exIsAr ? 'rtl' : 'ltr'}>${it.example}</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                        title=${T('استماع للمثال')}
+                                      >
+                                        <${Volume2} className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  `
+                                : exIsAr
+                                ? html`
+                                    <div dir="ltr" className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl text-left">
+                                      <div className="min-w-0 flex-1 space-y-0.5">
+                                        <div className="text-[11px] font-bold text-slate-500">${stripLabelColon(T('مثال: '))}</div>
+                                        <div dir="rtl" className="text-xs font-semibold text-slate-800 text-right">${it.example}</div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                        title=${T('استماع للمثال')}
+                                      >
+                                        <${Volume2} className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  `
+                                : html`
+                                    <div dir="ltr" className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl text-left">
+                                      <div className="text-xs font-semibold text-slate-800">
+                                        <span className="text-slate-500">${T('مثال: ')}</span>
+                                        <span>${it.example}</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick=${() => speakGerman(it.example.replace(/\([^)]*\)/g, '').trim())}
+                                        style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                        className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                        title=${T('استماع للمثال')}
+                                      >
+                                        <${Volume2} className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  `)}
 
                               ${it.rules &&
-                              html`<p dir="rtl" className="text-xs text-slate-600 leading-relaxed text-right">${it.rules}</p>`}
+                              html`
+                                <p
+                                  dir=${rulesIsAr ? 'rtl' : 'ltr'}
+                                  className=${`text-xs text-slate-600 leading-relaxed ${rulesIsAr ? 'text-right' : 'text-left'}`}
+                                >
+                                  ${it.rules}
+                                </p>
+                              `}
                             </div>
                           </div>
                         `;
@@ -8394,65 +8581,136 @@
                   `
                 : html`
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      ${filteredNotes.map(
-                        (it) => html`
+                      ${filteredNotes.map((it) => {
+                        const issueIsAr = isArabicContent(it.issue);
+                        const origIsAr = isArabicContent(it.originalNote);
+                        const corrIsAr = isArabicContent(it.correction);
+                        const exIsAr = isArabicContent(it.examples);
+                        return html`
                           <div
                             key=${it.index_}
-                            dir="rtl"
-                            className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-3 text-right"
+                            className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-3">
                               <div className="flex items-center justify-between gap-2">
                                 <span
+                                  dir=${isArabicContent(cleanLesson(it.lesson)) ? 'rtl' : 'ltr'}
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-right"
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
                                   title=${it.lesson}
                                 >
                                   ${cleanLesson(it.lesson)}
                                 </span>
                               </div>
 
-                              <h3 className="text-base font-bold text-slate-900 text-right">${it.issue}</h3>
+                              <h3
+                                dir=${issueIsAr ? 'rtl' : 'ltr'}
+                                className=${`text-base font-bold text-slate-900 ${issueIsAr ? 'text-right' : 'text-left'}`}
+                              >
+                                ${it.issue}
+                              </h3>
 
                               ${it.originalNote &&
-                              html`
-                                <div
-                                  style=${{
-                                    backgroundColor: THEME.status.warning.bg,
-                                    color: THEME.status.warning.fg,
-                                  }}
-                                  className="text-xs font-medium px-3 py-2 rounded-xl text-right"
-                                >
-                                  <strong>${T('ما كُتب في الملاحظات: ')}</strong>
-                                  ${it.originalNote}
-                                </div>
-                              `}
+                              (isRtl
+                                ? html`
+                                    <div
+                                      dir="rtl"
+                                      style=${{
+                                        backgroundColor: THEME.status.warning.bg,
+                                        color: THEME.status.warning.fg,
+                                      }}
+                                      className="text-xs font-medium px-3 py-2 rounded-xl text-right"
+                                    >
+                                      <strong>${T('ما كُتب في الملاحظات: ')}</strong>
+                                      <span dir=${origIsAr ? 'rtl' : 'ltr'}>${it.originalNote}</span>
+                                    </div>
+                                  `
+                                : html`
+                                    <div
+                                      dir="ltr"
+                                      style=${{
+                                        backgroundColor: THEME.status.warning.bg,
+                                        color: THEME.status.warning.fg,
+                                      }}
+                                      className="text-xs font-medium px-3 py-2 rounded-xl space-y-0.5 text-left"
+                                    >
+                                      <div className="text-[11px] font-bold opacity-85">
+                                        ${stripLabelColon(T('ما كُتب في الملاحظات: '))}
+                                      </div>
+                                      <div dir=${origIsAr ? 'rtl' : 'ltr'} className=${origIsAr ? 'text-right' : 'text-left'}>
+                                        ${it.originalNote}
+                                      </div>
+                                    </div>
+                                  `)}
 
                               ${it.correction &&
-                              html`<p className="text-sm text-slate-700 leading-relaxed text-right">${it.correction}</p>`}
+                              html`
+                                <p
+                                  dir=${corrIsAr ? 'rtl' : 'ltr'}
+                                  className=${`text-sm text-slate-700 leading-relaxed ${corrIsAr ? 'text-right' : 'text-left'}`}
+                                >
+                                  ${it.correction}
+                                </p>
+                              `}
                             </div>
 
                             ${it.examples &&
-                            html`
-                              <div className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2 text-right">
-                                <div className="text-xs font-semibold text-teal-950">
-                                  <strong>${T('أمثلة تطبيقية: ')}</strong>
-                                  <span dir="auto">${it.examples}</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
-                                  style=${{ backgroundColor: THEME.card, color: THEME.primary }}
-                                  className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
-                                  title=${T('استماع للأمثلة')}
-                                >
-                                  <${Volume2} className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            `}
+                            (isRtl
+                              ? html`
+                                  <div dir="rtl" className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2 text-right">
+                                    <div className="text-xs font-semibold text-teal-950">
+                                      <strong>${T('أمثلة تطبيقية: ')}</strong>
+                                      <span dir=${exIsAr ? 'rtl' : 'ltr'}>${it.examples}</span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                      title=${T('استماع للأمثلة')}
+                                    >
+                                      <${Volume2} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                `
+                              : exIsAr
+                              ? html`
+                                  <div dir="ltr" className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2 text-left">
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="text-[11px] font-bold text-teal-800">${stripLabelColon(T('أمثلة تطبيقية: '))}</div>
+                                      <div dir="rtl" className="text-xs font-semibold text-teal-950 text-right">${it.examples}</div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                      title=${T('استماع للأمثلة')}
+                                    >
+                                      <${Volume2} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                `
+                              : html`
+                                  <div dir="ltr" className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2 text-left">
+                                    <div className="text-xs font-semibold text-teal-950">
+                                      <strong>${T('أمثلة تطبيقية: ')}</strong>
+                                      <span>${it.examples}</span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick=${() => speakGerman(it.examples.replace(/\([^)]*\)/g, '').trim())}
+                                      style=${{ backgroundColor: THEME.card, color: THEME.primary }}
+                                      className="p-1.5 rounded-lg border border-black/[0.08] hover:bg-teal-50 shrink-0"
+                                      title=${T('استماع للأمثلة')}
+                                    >
+                                      <${Volume2} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                `)}
                           </div>
-                        `
-                      )}
+                        `;
+                      })}
                     </div>
                   `}
             </main>
@@ -10286,7 +10544,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.35' })}</span>
+                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.36' })}</span>
                   </button>
 
                   <button

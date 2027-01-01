@@ -130,12 +130,19 @@
   }
 
   let speakBlankTimer = null;
+  let speakEndFallbackTimer = null;
+  let activeSpeechUtterance = null;
 
   function clearPendingSpeech() {
     if (speakBlankTimer) {
       clearTimeout(speakBlankTimer);
       speakBlankTimer = null;
     }
+    if (speakEndFallbackTimer) {
+      clearTimeout(speakEndFallbackTimer);
+      speakEndFallbackTimer = null;
+    }
+    activeSpeechUtterance = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -145,11 +152,36 @@
     }
   }
 
-  function speakGerman(text, rate = 0.92) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+  function speakGerman(text, rate = 0.92, onEnd = null) {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) {
+      if (typeof onEnd === 'function') onEnd();
+      return;
+    }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (typeof onEnd === 'function') {
+        speakEndFallbackTimer = setTimeout(() => {
+          speakEndFallbackTimer = null;
+          onEnd();
+        }, 350);
+      }
+      return;
+    }
     try {
       clearPendingSpeech();
-      const utterance = new SpeechSynthesisUtterance(String(text).trim());
+      let finished = false;
+      const notifyDone = () => {
+        if (finished) return;
+        finished = true;
+        if (speakEndFallbackTimer) {
+          clearTimeout(speakEndFallbackTimer);
+          speakEndFallbackTimer = null;
+        }
+        activeSpeechUtterance = null;
+        if (typeof onEnd === 'function') onEnd();
+      };
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
       utterance.lang = 'de-DE';
       utterance.rate = rate;
       const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
@@ -157,9 +189,17 @@
         voices.find((v) => v.lang && v.lang.toLowerCase() === 'de-de') ||
         voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('de'));
       if (deVoice) utterance.voice = deVoice;
+      if (typeof onEnd === 'function') {
+        utterance.onend = notifyDone;
+        utterance.onerror = notifyDone;
+        const wordCount = cleanText.split(/\s+/).filter(Boolean).length;
+        const estMs = Math.max(1500, Math.min(8500, Math.round((wordCount * 700 + 850) / Math.max(0.5, rate))));
+        speakEndFallbackTimer = setTimeout(notifyDone, estMs);
+      }
+      activeSpeechUtterance = utterance;
       window.speechSynthesis.speak(utterance);
     } catch (e) {
-      // Ignore speech synthesis errors in restricted environments
+      if (typeof onEnd === 'function') onEnd();
     }
   }
 
@@ -916,7 +956,12 @@
     const [quizFormat, setQuizFormat] = useState('smart'); // 'smart' | 'all' | 'exam25' | 'mistakes'
     const [smartRoundNumber, setSmartRoundNumber] = useState(1);
     const [smartRoundFinished, setSmartRoundFinished] = useState(false);
+    const [quizFinished, setQuizFinished] = useState(false);
     const smartRoundHistoryRef = useRef({}); // { [wordKey]: string[] of already-asked question types }
+    const [listeningRevealed, setListeningRevealed] = useState(false);
+    const [isListeningPlaying, setIsListeningPlaying] = useState(false);
+    const listeningOptionsRef = useRef(null);
+    const listeningPlayTokenRef = useRef(0);
 
     const [quizQuestionType, setQuizQuestionType] = useState([]); // [] = all types
     const [quizLessonFilter, setQuizLessonFilter] = useState([]); // [] = all lessons
@@ -1423,6 +1468,7 @@
       activeTab === 'quiz' &&
       !examFinished &&
       !smartRoundFinished &&
+      !quizFinished &&
       (quizStats.total > 0 ||
         currentQuestionIndex > 0 ||
         selectedAnswer !== null ||
@@ -1907,7 +1953,23 @@
       setWritingInput('');
       setWritingResult(null);
       setWritingHintShown(false);
+      setIsListeningPlaying(false);
+      listeningPlayTokenRef.current += 1;
     }, [currentQuestion ? currentQuestion.id : null]);
+
+    // Auto-scroll smoothly to newly revealed listening choices if they extend below the fold
+    useEffect(() => {
+      if (navigatingHistoryRef.current) return;
+      if (
+        currentQuestion &&
+        currentQuestion.type === 'listening' &&
+        listeningRevealed &&
+        selectedAnswer === null &&
+        listeningOptionsRef.current
+      ) {
+        scrollIntoViewIfNeeded(listeningOptionsRef.current, 60);
+      }
+    }, [listeningRevealed]);
 
     // Smart smooth auto-scroll helper (only scrolls when newly revealed content is out of view)
     const scrollIntoViewIfNeeded = (el, delayMs = 70) => {
@@ -1964,7 +2026,7 @@
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
-    }, [currentQuestionIndex, examFinished, smartRoundFinished]);
+    }, [currentQuestionIndex, examFinished, smartRoundFinished, quizFinished]);
 
     const recordQuizMistakeOutcome = (question, isCorrect, extraWrongItem = null) => {
       if (!question || !question.item) return;
@@ -2022,11 +2084,16 @@
         Array.isArray(specificKeys) && specificKeys.length > 0
           ? specificKeys
           : activeMistakes.map((m) => m.key);
+      clearPendingSpeech();
+      listeningPlayTokenRef.current += 1;
+      setListeningRevealed(false);
+      setIsListeningPlaying(false);
       setMistakesSessionKeys(keys);
       setQuizFormat('mistakes');
       smartRoundHistoryRef.current = {};
       setSmartRoundNumber(1);
       setSmartRoundFinished(false);
+      setQuizFinished(false);
       setQuizLessonFilter([]);
       setQuizCategoryFilter([]);
       setQuizQuestionType([]);
@@ -2203,7 +2270,22 @@
       }));
     };
 
+    const handlePlayListeningAudio = (rate = 0.92) => {
+      if (!currentQuestion || currentQuestion.type !== 'listening') return;
+      const it = currentQuestion.item;
+      const textToSpeak = `${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`;
+      const token = ++listeningPlayTokenRef.current;
+      setIsListeningPlaying(true);
+      speakGerman(textToSpeak, rate, () => {
+        if (listeningPlayTokenRef.current !== token) return;
+        setIsListeningPlaying(false);
+        setListeningRevealed(true);
+      });
+    };
+
     const applyQuestionSnapshot = (snap) => {
+      listeningPlayTokenRef.current += 1;
+      setIsListeningPlaying(false);
       if (snap) {
         setSelectedAnswer(snap.selectedAnswer ?? null);
         setTfFollowUpActive(Boolean(snap.tfFollowUpActive));
@@ -2213,6 +2295,7 @@
         setWritingResult(snap.writingResult ?? null);
         setWritingHintShown(Boolean(snap.writingHintShown));
         setLastMistakeEvent(snap.lastMistakeEvent ?? null);
+        setListeningRevealed(Boolean(snap.listeningRevealed || snap.selectedAnswer !== null));
       } else {
         setSelectedAnswer(null);
         setTfFollowUpActive(false);
@@ -2222,6 +2305,7 @@
         setWritingResult(null);
         setWritingHintShown(false);
         setLastMistakeEvent(null);
+        setListeningRevealed(false);
       }
     };
 
@@ -2234,6 +2318,7 @@
       writingResult,
       writingHintShown,
       lastMistakeEvent,
+      listeningRevealed,
     });
 
     const handlePrevQuestion = () => {
@@ -2264,6 +2349,13 @@
         setQuestionSnapshots({});
         setHighestQuestionIndex(0);
         setSmartRoundFinished(true);
+        applyQuestionSnapshot(null);
+        return;
+      }
+      if ((quizFormat === 'all' || quizFormat === 'mistakes') && currentQuestionIndex + 1 >= quizQuestions.length) {
+        setQuestionSnapshots({});
+        setHighestQuestionIndex(0);
+        setQuizFinished(true);
         applyQuestionSnapshot(null);
         return;
       }
@@ -2305,6 +2397,7 @@
       setOptionInfoPopover(null);
       setSmartRoundNumber((n) => n + 1);
       setSmartRoundFinished(false);
+      setQuizFinished(false);
       setQuestionSnapshots({});
       setHighestQuestionIndex(0);
       applyQuestionSnapshot(null);
@@ -2325,6 +2418,7 @@
       smartRoundHistoryRef.current = {};
       setSmartRoundNumber(1);
       setSmartRoundFinished(false);
+      setQuizFinished(false);
       setQuestionSnapshots({});
       setHighestQuestionIndex(0);
       applyQuestionSnapshot(null);
@@ -3677,10 +3771,15 @@
     }, [progress, items, lessons, activeMistakeKeySet, examHistory, uiLang]);
 
     const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل', mode = 'smart' }) => {
+      clearPendingSpeech();
+      listeningPlayTokenRef.current += 1;
+      setListeningRevealed(false);
+      setIsListeningPlaying(false);
       setQuizFormat(mode);
       smartRoundHistoryRef.current = {};
       setSmartRoundNumber(1);
       setSmartRoundFinished(false);
+      setQuizFinished(false);
       setQuizLessonFilter(lesson && lesson !== 'الكل' ? [lesson] : []);
       setQuizCategoryFilter(category && category !== 'الكل' ? [category] : []);
       setQuizQuestionType([]);
@@ -3924,6 +4023,7 @@
       smartRoundHistoryRef.current = {};
       setSmartRoundNumber(1);
       setSmartRoundFinished(false);
+      setQuizFinished(false);
       setQuizFormat(mode);
       setQuestionSnapshots({});
       setHighestQuestionIndex(0);
@@ -4074,7 +4174,7 @@
                 className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
               >
                 <${BarChart3} className="w-3.5 h-3.5 shrink-0" />
-                <span>${T('التقدم والإحصائيات')}</span>
+                <span>${T('أدائي')}</span>
               </button>
             </div>
           </div>
@@ -4384,37 +4484,42 @@
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
                       <${Sparkles} className="w-4 h-4" />
-                      <span>${T('ابدأ جولة ذكية (1×/كلمة)')}</span>
+                      <span>${T('ابدأ جولة ذكية')}</span>
                     </button>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick=${() => launchQuizFromHome('all')}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
+                        className="flex-1 px-1.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold text-center whitespace-nowrap"
+                        title=${T('امتحان شامل')}
                       >
-                        ${T('اختبار شامل')}
+                        ${T('امتحان شامل')}
                       </button>
                       <button
                         type="button"
                         onClick=${() => launchQuizFromHome('exam25')}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
+                        className="flex-[1.25] px-1.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold text-center whitespace-nowrap"
+                        title=${T('امتحان 25 سؤال')}
                       >
                         ${T('امتحان 25 سؤال')}
                       </button>
+                      <button
+                        type="button"
+                        disabled=${activeMistakes.length === 0}
+                        onClick=${() => startMistakesQuiz()}
+                        style=${
+                          activeMistakes.length > 0
+                            ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                            : { backgroundColor: THEME.lane, color: THEME.fg }
+                        }
+                        className="flex-1 px-1.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold text-center whitespace-nowrap disabled:opacity-45"
+                        title=${T('اختبر أخطائي مباشرة ({n})', { n: activeMistakes.length })}
+                      >
+                        ${T('اختبر أخطائي')}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick=${() => {
-                        setActiveTab('mistakes');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      style=${{ backgroundColor: THEME.lane, color: activeMistakes.length > 0 ? THEME.accent : THEME.fg }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
-                    >
-                      ${T('بنك الأخطاء ({n})', { n: activeMistakes.length })}
-                    </button>
                   </div>
                 </div>
 
@@ -4516,7 +4621,7 @@
                       </span>
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900">${T('التقدم والدروس')}</h3>
+                      <h3 className="text-lg font-bold text-slate-900">${T('أدائي')}</h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
                         ${T('تابع نشاطك اليومي خلال آخر 7 أيام، وتغطية كل درس، والتصنيفات التي تحتاج تركيزك.')}
                       </p>
@@ -4546,19 +4651,23 @@
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
                       <${Trophy} className="w-4 h-4" />
-                      <span>${T('عرض التقدم والدروس')}</span>
+                      <span>${T('عرض أدائي')}</span>
                     </button>
-                    ${activeMistakes.length > 0 &&
-                    html`
-                      <button
-                        type="button"
-                        onClick=${() => startMistakesQuiz()}
-                        style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
-                        className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
-                      >
-                        ${T('اختبر أخطائي مباشرة ({n})', { n: activeMistakes.length })}
-                      </button>
-                    `}
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setActiveTab('mistakes');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      style=${
+                        activeMistakes.length > 0
+                          ? { backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }
+                          : { backgroundColor: THEME.lane, color: THEME.fg }
+                      }
+                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
+                    >
+                      ${T('بنك الأخطاء ({n})', { n: activeMistakes.length })}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -4581,7 +4690,7 @@
                 >
                   <div className="mobile-pill-strip">
                     ${[
-                      { id: 'smart', label: T('جولة ذكية (1×/كلمة)') },
+                      { id: 'smart', label: T('جولة ذكية') },
                       { id: 'all', label: T('اختبار شامل') },
                       { id: 'exam25', label: T('امتحان 25 سؤال') },
                       { id: 'mistakes', label: T('اختبار أخطائي'), count: activeMistakes.length },
@@ -4592,12 +4701,14 @@
                           type="button"
                           data-quiz-mode=${m.id}
                           onClick=${() => {
+                            clearPendingSpeech();
                             if (m.id === 'mistakes') {
                               setMistakesSessionKeys(activeMistakes.map((x) => x.key));
                             }
                             smartRoundHistoryRef.current = {};
                             setSmartRoundNumber(1);
                             setSmartRoundFinished(false);
+                            setQuizFinished(false);
                             setQuizFormat(m.id);
                             setQuestionSnapshots({});
                             setHighestQuestionIndex(0);
@@ -4642,9 +4753,11 @@
                       selected=${quizLessonFilter}
                       options=${availableQuizLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${(next) => {
+                        clearPendingSpeech();
                         smartRoundHistoryRef.current = {};
                         setSmartRoundNumber(1);
                         setSmartRoundFinished(false);
+                        setQuizFinished(false);
                         setQuizLessonFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4662,9 +4775,11 @@
                       selected=${quizCategoryFilter}
                       options=${availableQuizCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
                       onChange=${(next) => {
+                        clearPendingSpeech();
                         smartRoundHistoryRef.current = {};
                         setSmartRoundNumber(1);
                         setSmartRoundFinished(false);
+                        setQuizFinished(false);
                         setQuizCategoryFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4682,9 +4797,11 @@
                       selected=${quizQuestionType}
                       options=${availableQuizTypes.map((t) => ({ value: t.id, label: T(t.label), count: t.total }))}
                       onChange=${(next) => {
+                        clearPendingSpeech();
                         smartRoundHistoryRef.current = {};
                         setSmartRoundNumber(1);
                         setSmartRoundFinished(false);
+                        setQuizFinished(false);
                         setQuizQuestionType(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4859,9 +4976,11 @@
                             <button
                               type="button"
                               onClick=${() => {
+                                clearPendingSpeech();
                                 smartRoundHistoryRef.current = {};
                                 setSmartRoundNumber(1);
                                 setSmartRoundFinished(false);
+                                setQuizFinished(false);
                                 setQuizFormat('all');
                                 setQuestionSnapshots({});
                                 setHighestQuestionIndex(0);
@@ -4878,6 +4997,135 @@
                               <span>${T('التبديل للاختبار الشامل')}</span>
                             </button>
                             ${activeMistakes.length > 0 &&
+                            html`
+                              <button
+                                type="button"
+                                onClick=${() => startMistakesQuiz()}
+                                style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
+                                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold"
+                              >
+                                <${Target} className="w-4 h-4" />
+                                <span>${T('اختبر أخطائي مباشرة ({n})', { n: activeMistakes.length })}</span>
+                              </button>
+                            `}
+                          </div>
+                        </div>
+                      </div>
+                    `
+                  : (quizFormat === 'all' || quizFormat === 'mistakes') && quizFinished
+                  ? html`
+                      <div ref=${quizCardRef} data-canvas-id="quiz-complete-summary" className="w-full max-w-4xl mx-auto">
+                        <div className="app-card bg-white rounded-2xl border p-6 sm:p-8 text-center space-y-5">
+                          <div
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center"
+                          >
+                            <${Trophy} className="w-8 h-8" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h2 className="text-2xl font-bold">
+                              ${quizFormat === 'mistakes'
+                                ? activeMistakes.length === 0
+                                  ? T('مبروك! أتقنت كل أخطائك! 🎉')
+                                  : T('مبروك! أتممت جلسة مراجعة الأخطاء!')
+                                : T('مبروك! أتممت الاختبار الشامل!')}
+                            </h2>
+                            <p className="text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
+                              ${quizFormat === 'mistakes' && activeMistakes.length === 0
+                                ? T('رائع! لم يتبقَّ أي خطأ نشط في بنك الأخطاء.')
+                                : quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.8
+                                ? T('ممتاز جداً! (Sehr gut!) مستواك رائع')
+                                : quizStats.correct / Math.max(quizQuestions.length, 1) >= 0.6
+                                ? T('جيد جداً! (Gut gemacht!) واصل التقدم')
+                                : T('بداية جيدة! (Weiter üben!) راجع البطاقات وحاول مجدداً')}
+                            </p>
+                          </div>
+                          <div
+                            style=${{ backgroundColor: THEME.lane }}
+                            className="inline-flex flex-wrap items-center justify-center gap-5 sm:gap-7 px-6 sm:px-8 py-4 rounded-2xl"
+                          >
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
+                                ${quizStats.correct} / ${quizQuestions.length}
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('الدرجة النهائية')}</div>
+                            </div>
+                            <div className="w-px h-10 bg-black/[0.1]" />
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.accent }}>
+                                ${quizQuestions.length > 0
+                                  ? Math.round((quizStats.correct / quizQuestions.length) * 100)
+                                  : 0}%
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('النسبة المئوية')}</div>
+                            </div>
+                            <div className="w-px h-10 bg-black/[0.1]" />
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.fg }}>
+                                ${quizQuestions.length}
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('عدد الأسئلة')}</div>
+                            </div>
+                          </div>
+                          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                            ${quizFormat === 'mistakes'
+                              ? activeMistakes.length > 0
+                                ? html`
+                                    <button
+                                      type="button"
+                                      onClick=${() => startMistakesQuiz()}
+                                      style=${{ backgroundColor: THEME.accent, color: '#FFFFFF' }}
+                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:opacity-95"
+                                    >
+                                      <${Target} className="w-4 h-4" />
+                                      <span>${T('مراجعة الأخطاء المتبقية ({n})', { n: activeMistakes.length })}</span>
+                                    </button>
+                                  `
+                                : null
+                              : html`
+                                  <button
+                                    type="button"
+                                    onClick=${handleResetQuiz}
+                                    style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:opacity-95"
+                                  >
+                                    <${RotateCcw} className="w-4 h-4" />
+                                    <span>${T('إعادة الاختبار بترتيب جديد')}</span>
+                                  </button>
+                                `}
+                            <button
+                              type="button"
+                              onClick=${() => {
+                                clearPendingSpeech();
+                                smartRoundHistoryRef.current = {};
+                                setSmartRoundNumber(1);
+                                setSmartRoundFinished(false);
+                                setQuizFinished(false);
+                                setQuizFormat('smart');
+                                setQuestionSnapshots({});
+                                setHighestQuestionIndex(0);
+                                applyQuestionSnapshot(null);
+                                setCurrentQuestionIndex(0);
+                                setQuizStats({ correct: 0, total: 0, streak: 0 });
+                                setExamFinished(false);
+                                setQuizSeed((s) => s + 1);
+                              }}
+                              style=${
+                                quizFormat === 'mistakes' && activeMistakes.length === 0
+                                  ? { backgroundColor: THEME.primary, color: THEME.primaryFg }
+                                  : { backgroundColor: THEME.lane, color: THEME.fg }
+                              }
+                              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold border border-black/[0.08]"
+                            >
+                              <${Sparkles} className="w-4 h-4" />
+                              <span>
+                                ${quizFormat === 'mistakes' && activeMistakes.length === 0
+                                  ? T('ابدأ جولة ذكية')
+                                  : T('جولة ذكية')}
+                              </span>
+                            </button>
+                            ${quizFormat === 'all' &&
+                            activeMistakes.length > 0 &&
                             html`
                               <button
                                 type="button"
@@ -5054,22 +5302,18 @@
                                 <div className="flex items-center justify-center gap-2 sm:gap-3 flex-nowrap">
                                   <button
                                     type="button"
-                                    onClick=${() => {
-                                      const it = currentQuestion.item;
-                                      speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.92);
-                                    }}
+                                    data-canvas-id="listening-play-btn"
+                                    onClick=${() => handlePlayListeningAudio(0.92)}
                                     style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                                     className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
                                   >
-                                    <${Volume2} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                                    <${Volume2} className=${`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${isListeningPlaying ? 'animate-pulse' : ''}`} />
                                     <span>${T('تشغيل الصوت')}</span>
                                   </button>
                                   <button
                                     type="button"
-                                    onClick=${() => {
-                                      const it = currentQuestion.item;
-                                      speakGerman(`${it.articleKey ? `${it.articleKey} ` : ''}${it.german}`, 0.62);
-                                    }}
+                                    data-canvas-id="listening-slow-btn"
+                                    onClick=${() => handlePlayListeningAudio(0.62)}
                                     style=${{ backgroundColor: THEME.card, color: THEME.fg }}
                                     className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold border border-black/[0.12] shadow-xs hover:bg-slate-50 transition-colors whitespace-nowrap"
                                     title=${T('استماع بسرعة بطيئة')}
@@ -5242,15 +5486,50 @@
                           `}
                         </div>
 
+                        <!-- Listening Listen-First Gate (hides options until audio playback completes) -->
+                        ${currentQuestion.type === 'listening' &&
+                        !listeningRevealed &&
+                        selectedAnswer === null &&
+                        html`
+                          <div
+                            data-canvas-id="listening-gate"
+                            style=${{ backgroundColor: THEME.lane }}
+                            className="rounded-2xl border-2 border-dashed border-black/[0.12] p-5 sm:p-6 text-center space-y-3"
+                          >
+                            <p
+                              className="text-xs sm:text-sm font-semibold leading-relaxed"
+                              style=${{ color: isListeningPlaying ? THEME.primary : THEME.fg }}
+                            >
+                              ${isListeningPlaying
+                                ? T('🔊 استمع جيداً وفكّر في المعنى — ستظهر الاختيارات فور انتهاء النطق...')
+                                : T('🎧 اضغط «تشغيل الصوت» واستمع أولاً — ستظهر الاختيارات تلقائياً بعد انتهاء النطق.')}
+                            </p>
+                            <button
+                              type="button"
+                              data-canvas-id="listening-skip-audio-btn"
+                              onClick=${() => {
+                                listeningPlayTokenRef.current += 1;
+                                setIsListeningPlaying(false);
+                                setListeningRevealed(true);
+                              }}
+                              className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4 transition-colors"
+                            >
+                              ${T('إظهار الاختيارات بدون صوت')}
+                            </button>
+                          </div>
+                        `}
+
                         <!-- Multiple Choice Options -->
                         ${(currentQuestion.type === 'meaning' ||
                           currentQuestion.type === 'article' ||
                           currentQuestion.type === 'truefalse' ||
                           currentQuestion.type === 'missing' ||
-                          currentQuestion.type === 'listening' ||
+                          (currentQuestion.type === 'listening' && (listeningRevealed || selectedAnswer !== null)) ||
                           currentQuestion.type === 'conjugation') &&
                         html`
                           <div
+                            ref=${currentQuestion.type === 'listening' ? listeningOptionsRef : null}
+                            data-canvas-id=${currentQuestion.type === 'listening' ? 'listening-options' : undefined}
                             className=${`grid gap-2 sm:gap-2.5 ${
                               currentQuestion.type === 'article'
                                 ? 'grid-cols-3'
@@ -5988,7 +6267,7 @@
 
                               ${(currentQuestion.item.sheetPron || currentQuestion.item.sheetMeaning) &&
                               html`
-                                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg">
+                                <div dir="rtl" className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg text-right">
                                   ${currentQuestion.item.sheetPron &&
                                   html`
                                     <span>
@@ -6010,12 +6289,12 @@
                               (() => {
                                 const fbTone = getNoteToneStyle(currentQuestion.item, isDark, false);
                                 return html`
-                                  <div className="flex items-start gap-2">
+                                  <div dir="rtl" className="flex items-start gap-2 text-right">
                                     <${Info}
                                       className="w-4 h-4 shrink-0 mt-0.5"
                                       style=${{ color: fbTone.accentColor }}
                                     />
-                                    <span>
+                                    <span className="flex-1">
                                       <strong>${T('ملاحظة المعلم: ')}</strong>
                                       ${currentQuestion.item.notes}
                                     </span>
@@ -6051,7 +6330,7 @@
                                 <span>
                                   ${quizFormat === 'smart' && currentQuestionIndex + 1 >= quizQuestions.length
                                     ? T('عرض نتيجة الجولة')
-                                    : quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
+                                    : currentQuestionIndex + 1 >= quizQuestions.length
                                     ? T('عرض النتيجة النهائية')
                                     : currentQuestionIndex < highestQuestionIndex
                                     ? T('متابعة التالي')
@@ -6406,7 +6685,7 @@
                               html`
                                 <div
                                   dir="rtl"
-                                  className="text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1.5 rounded-lg"
+                                  className="text-sm font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-2.5 py-1.5 rounded-lg text-right"
                                 >
                                   ${renderPhoneticText(m.ipa)}
                                 </div>
@@ -6432,7 +6711,7 @@
 
                               ${m.notes &&
                               html`
-                                <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed">
+                                <p dir="rtl" className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg leading-relaxed text-right">
                                   ${m.notes}
                                 </p>
                               `}
@@ -7259,8 +7538,8 @@
                                                     style=${{ backgroundColor: THEME.lane }}
                                                     className="text-[11px] text-slate-600 px-2.5 py-1.5 rounded-xl flex flex-wrap gap-x-3 gap-y-0.5"
                                                   >
-                                                    ${it.sheetPron && html`<span><strong>نطق الورقة:</strong> ${it.sheetPron}</span>`}
-                                                    ${it.sheetMeaning && html`<span><strong>معنى الورقة:</strong> ${it.sheetMeaning}</span>`}
+                                                    ${it.sheetPron && html`<span><strong>${T('نطق الورقة:')}</strong> ${it.sheetPron}</span>`}
+                                                    ${it.sheetMeaning && html`<span><strong>${T('معنى الورقة:')}</strong> ${it.sheetMeaning}</span>`}
                                                   </div>
                                                 `}
                                               </div>
@@ -7996,10 +8275,10 @@
                             className="app-card bg-white rounded-2xl border p-4 flex flex-col justify-between gap-3"
                           >
                             <div className="space-y-2.5">
-                              <div className="flex items-center justify-between gap-2">
+                              <div dir="rtl" className="flex items-center justify-between gap-2 text-right">
                                 <span
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-right"
                                 >
                                   ${it.section}
                                 </span>
@@ -8008,14 +8287,14 @@
                                 html`
                                   <span
                                     dir="ltr"
-                                    className="text-xs font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md"
+                                    className="text-xs font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md shrink-0"
                                   >
                                     ${it.ipaOrAlt}
                                   </span>
                                 `}
                               </div>
 
-                              <div dir="ltr" className="flex items-center justify-between gap-2 pt-1">
+                              <div dir="ltr" className="flex items-center justify-between gap-2 pt-1 text-left">
                                 <div className="text-2xl font-bold text-slate-900">${it.symbol}</div>
                                 <button
                                   type="button"
@@ -8032,7 +8311,7 @@
                               html`
                                 <div
                                   dir="rtl"
-                                  className="text-base font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-3 py-1.5 rounded-lg"
+                                  className="text-base font-bold text-teal-900 bg-teal-50/75 border border-teal-100 px-3 py-1.5 rounded-lg text-right"
                                 >
                                   ${renderPhoneticText(it.accuratePron)}
                                 </div>
@@ -8040,7 +8319,7 @@
 
                               ${it.sheetPron &&
                               html`
-                                <div className="text-xs text-slate-500">
+                                <div dir="rtl" className="text-xs text-slate-500 text-right">
                                   <strong>${T('النطق في الورقة: ')}</strong>
                                   ${it.sheetPron}
                                 </div>
@@ -8048,10 +8327,10 @@
 
                               ${it.example &&
                               html`
-                                <div className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl">
+                                <div dir="rtl" className="flex items-center justify-between gap-2 bg-slate-50 border border-black/[0.06] px-3 py-2 rounded-xl text-right">
                                   <div className="text-xs font-semibold text-slate-800">
                                     <span className="text-slate-500">${T('مثال: ')}</span>
-                                    ${it.example}
+                                    <span dir="auto">${it.example}</span>
                                   </div>
                                   <button
                                     type="button"
@@ -8066,7 +8345,7 @@
                               `}
 
                               ${it.rules &&
-                              html`<p className="text-xs text-slate-600 leading-relaxed">${it.rules}</p>`}
+                              html`<p dir="rtl" className="text-xs text-slate-600 leading-relaxed text-right">${it.rules}</p>`}
                             </div>
                           </div>
                         `;
@@ -8119,20 +8398,21 @@
                         (it) => html`
                           <div
                             key=${it.index_}
-                            className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-3"
+                            dir="rtl"
+                            className="app-card bg-white rounded-2xl border p-5 flex flex-col justify-between gap-3 text-right"
                           >
                             <div className="space-y-3">
                               <div className="flex items-center justify-between gap-2">
                                 <span
                                   style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
-                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-right"
                                   title=${it.lesson}
                                 >
                                   ${cleanLesson(it.lesson)}
                                 </span>
                               </div>
 
-                              <h3 className="text-base font-bold text-slate-900">${it.issue}</h3>
+                              <h3 className="text-base font-bold text-slate-900 text-right">${it.issue}</h3>
 
                               ${it.originalNote &&
                               html`
@@ -8141,7 +8421,7 @@
                                     backgroundColor: THEME.status.warning.bg,
                                     color: THEME.status.warning.fg,
                                   }}
-                                  className="text-xs font-medium px-3 py-2 rounded-xl"
+                                  className="text-xs font-medium px-3 py-2 rounded-xl text-right"
                                 >
                                   <strong>${T('ما كُتب في الملاحظات: ')}</strong>
                                   ${it.originalNote}
@@ -8149,15 +8429,15 @@
                               `}
 
                               ${it.correction &&
-                              html`<p className="text-sm text-slate-700 leading-relaxed">${it.correction}</p>`}
+                              html`<p className="text-sm text-slate-700 leading-relaxed text-right">${it.correction}</p>`}
                             </div>
 
                             ${it.examples &&
                             html`
-                              <div className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2">
+                              <div className="flex items-center justify-between gap-2 bg-teal-50/70 border border-teal-100 px-3 py-2 rounded-xl mt-2 text-right">
                                 <div className="text-xs font-semibold text-teal-950">
                                   <strong>${T('أمثلة تطبيقية: ')}</strong>
-                                  ${it.examples}
+                                  <span dir="auto">${it.examples}</span>
                                 </div>
                                 <button
                                   type="button"
@@ -10006,7 +10286,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.34' })}</span>
+                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.35' })}</span>
                   </button>
 
                   <button

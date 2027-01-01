@@ -39,7 +39,7 @@
     'التدريب': { en: 'Practice', de: 'Üben' },
     'المكتبة والمراجعة': { en: 'Study Library', de: 'Lernbibliothek' },
     'المكتبة': { en: 'Library', de: 'Bibliothek' },
-    'التقدم والدروس': { en: 'Progress & Lessons', de: 'Fortschritt & Lektionen' },
+    'أدائي': { en: 'My Performance', de: 'Meine Leistung' },
     'التقدم والإحصائيات': { en: 'Progress & Analytics', de: 'Fortschritt & Statistik' },
     'الاختبارات التفاعلية': { en: 'Interactive Quizzes', de: 'Interaktives Quiz' },
     'بنك الأخطاء': { en: 'Mistake Bank', de: 'Fehlerbank' },
@@ -94,7 +94,7 @@
       de: 'Verfolge deine 7-Tage-Aktivität, den Fortschritt pro Lektion und Themen zum Vertiefen.',
     },
     'المتدرَّب عليها: {a} / {b}': { en: 'Practiced: {a} / {b}', de: 'Geübt: {a} / {b}' },
-    'عرض التقدم والدروس': { en: 'View Progress & Lessons', de: 'Fortschritt & Lektionen' },
+    'عرض أدائي': { en: 'View My Performance', de: 'Leistung anzeigen' },
     'اختبر أخطائي مباشرة ({n})': { en: 'Quiz My Mistakes ({n})', de: 'Meine Fehler üben ({n})' },
 
     // ── Common Controls & Multi-Select Dropdown ───────────────────────────────
@@ -135,9 +135,8 @@
     'تفاصيل الورقة': { en: 'Sheet details', de: 'Notizen aus dem Heft' },
 
     // ── Quiz Modes, Filters & Question Types ──────────────────────────────────
-    'جولة ذكية (1×/كلمة)': { en: 'Smart Round (1×/word)', de: 'Smarte Runde (1×/Wort)' },
     'جولة ذكية': { en: 'Smart Round', de: 'Smarte Runde' },
-    'ابدأ جولة ذكية (1×/كلمة)': { en: 'Start Smart Round (1×/word)', de: 'Smarte Runde starten (1×/Wort)' },
+    'ابدأ جولة ذكية': { en: 'Start Smart Round', de: 'Smarte Runde starten' },
     'جولة #{n}': { en: 'Round #{n}', de: 'Runde #{n}' },
     'عرض نتيجة الجولة': { en: 'View Round Summary', de: 'Runden-Ergebnis anzeigen' },
     'اكتملت الجولة #{n}!': { en: 'Round #{n} Complete!', de: 'Runde #{n} abgeschlossen!' },
@@ -154,6 +153,39 @@
       de: 'Zum kompletten Quiz wechseln',
     },
     'كلمات الجولة': { en: 'Words Covered', de: 'Geübte Wörter' },
+    'مبروك! أتممت الاختبار الشامل!': {
+      en: 'Congratulations! You finished the Full Quiz!',
+      de: 'Glückwunsch! Komplettes Quiz abgeschlossen!',
+    },
+    'مبروك! أتممت جلسة مراجعة الأخطاء!': {
+      en: 'Congratulations! You finished your Mistake Review!',
+      de: 'Glückwunsch! Fehler-Übung abgeschlossen!',
+    },
+    'مبروك! أتقنت كل أخطائك! 🎉': {
+      en: 'Congratulations! You mastered all your mistakes! 🎉',
+      de: 'Glückwunsch! Alle Fehler gemeistert! 🎉',
+    },
+    'رائع! لم يتبقَّ أي خطأ نشط في بنك الأخطاء.': {
+      en: 'Awesome! There are no active mistakes left in your Mistake Bank.',
+      de: 'Super! Keine offenen Fehler mehr in deiner Fehlerbank.',
+    },
+    'عدد الأسئلة': { en: 'Questions', de: 'Fragen' },
+    'إعادة الاختبار بترتيب جديد': { en: 'Restart Quiz (New Order)', de: 'Quiz neu starten (gemischt)' },
+    'مراجعة الأخطاء المتبقية ({n})': {
+      en: 'Review Remaining Mistakes ({n})',
+      de: 'Verbleibende Fehler üben ({n})',
+    },
+    '🎧 اضغط «تشغيل الصوت» واستمع أولاً — ستظهر الاختيارات تلقائياً بعد انتهاء النطق.': {
+      en: '🎧 Press "Play Audio" and listen first — the choices will appear automatically once it finishes.',
+      de: '🎧 Drücke „Audio abspielen“ und hör zuerst zu — die Antworten erscheinen automatisch danach.',
+    },
+    '🔊 استمع جيداً وفكّر في المعنى — ستظهر الاختيارات فور انتهاء النطق...': {
+      en: '🔊 Listen closely and think of the meaning — choices appear right after playback...',
+      de: '🔊 Hör genau zu und denk nach — die Antworten erscheinen gleich danach...',
+    },
+    'إظهار الاختيارات بدون صوت': { en: 'Show choices without audio', de: 'Antworten ohne Ton anzeigen' },
+    'امتحان شامل': { en: 'Full Exam', de: 'Voller Test' },
+    'اختبر أخطائي': { en: 'Quiz Mistakes', de: 'Fehler üben' },
     'اختبار شامل': { en: 'Full Quiz', de: 'Komplettes Quiz' },
     'اختبار أخطائي': { en: 'My Mistakes Quiz', de: 'Fehler-Quiz' },
     'كل الدروس ({n})': { en: 'All Lessons ({n})', de: 'Alle Lektionen ({n})' },

@@ -135,6 +135,25 @@
     'تفاصيل الورقة': { en: 'Sheet details', de: 'Notizen aus dem Heft' },
 
     // ── Quiz Modes, Filters & Question Types ──────────────────────────────────
+    'جولة ذكية (1×/كلمة)': { en: 'Smart Round (1×/word)', de: 'Smarte Runde (1×/Wort)' },
+    'جولة ذكية': { en: 'Smart Round', de: 'Smarte Runde' },
+    'ابدأ جولة ذكية (1×/كلمة)': { en: 'Start Smart Round (1×/word)', de: 'Smarte Runde starten (1×/Wort)' },
+    'جولة #{n}': { en: 'Round #{n}', de: 'Runde #{n}' },
+    'عرض نتيجة الجولة': { en: 'View Round Summary', de: 'Runden-Ergebnis anzeigen' },
+    'اكتملت الجولة #{n}!': { en: 'Round #{n} Complete!', de: 'Runde #{n} abgeschlossen!' },
+    'راجعت {n} كلمة بسؤال متنوّع لكل كلمة (الأولوية للكلمات الجديدة والأصعب).': {
+      en: 'You covered {n} words with 1 varied question each (prioritizing unseen & tricky words).',
+      de: 'Du hast {n} Wörter mit je 1 abwechslungsreichen Frage geübt (neue & schwierige zuerst).',
+    },
+    'جولة تانية بأنواع أسئلة مختلفة': {
+      en: 'Next Round (New Question Types)',
+      de: 'Nächste Runde (neue Fragetypen)',
+    },
+    'التبديل للاختبار الشامل': {
+      en: 'Switch to Full Quiz',
+      de: 'Zum kompletten Quiz wechseln',
+    },
+    'كلمات الجولة': { en: 'Words Covered', de: 'Geübte Wörter' },
     'اختبار شامل': { en: 'Full Quiz', de: 'Komplettes Quiz' },
     'اختبار أخطائي': { en: 'My Mistakes Quiz', de: 'Fehler-Quiz' },
     'كل الدروس ({n})': { en: 'All Lessons ({n})', de: 'Alle Lektionen ({n})' },

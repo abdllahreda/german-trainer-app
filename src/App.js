@@ -913,7 +913,10 @@
     const [phoneticsSearch, setPhoneticsSearch] = useState('');
     const [phoneticsSection, setPhoneticsSection] = useState('الكل');
     const [notesLesson, setNotesLesson] = useState('الكل');
-    const [quizFormat, setQuizFormat] = useState('all'); // 'all' | 'exam25' | 'mistakes'
+    const [quizFormat, setQuizFormat] = useState('smart'); // 'smart' | 'all' | 'exam25' | 'mistakes'
+    const [smartRoundNumber, setSmartRoundNumber] = useState(1);
+    const [smartRoundFinished, setSmartRoundFinished] = useState(false);
+    const smartRoundHistoryRef = useRef({}); // { [wordKey]: string[] of already-asked question types }
 
     const [quizQuestionType, setQuizQuestionType] = useState([]); // [] = all types
     const [quizLessonFilter, setQuizLessonFilter] = useState([]); // [] = all lessons
@@ -1408,13 +1411,18 @@
       });
     }, [mistakeEntries, mistakeStatusFilter, mistakeLessonFilter, mistakeSearch, mistakeSort]);
 
-    // Keep latest items in a ref so active quiz sessions are NEVER reshuffled mid-quiz by background sync
+    // Keep latest items, progress & mistakes in refs so active quiz sessions are NEVER reshuffled mid-quiz
     const latestItemsRef = useRef(items);
     latestItemsRef.current = items;
+    const latestProgressRef = useRef(progress);
+    latestProgressRef.current = progress;
+    const latestActiveMistakesRef = useRef(activeMistakeKeySet);
+    latestActiveMistakesRef.current = activeMistakeKeySet;
 
     const isQuizSessionActive =
       activeTab === 'quiz' &&
       !examFinished &&
+      !smartRoundFinished &&
       (quizStats.total > 0 ||
         currentQuestionIndex > 0 ||
         selectedAnswer !== null ||
@@ -1804,6 +1812,82 @@
         }
       }
 
+      // Smart Round (1×/word): pick exactly 1 varied question per unique word,
+      // prioritizing active mistakes & unseen words first, then weak accuracy, then mastered words,
+      // while rotating question types across rounds (Round #2 asks different types than Round #1).
+      if (quizFormat === 'smart') {
+        const byWord = new Map();
+        for (const q of candidates) {
+          const wKey =
+            (window.MistakeBank && q.item ? window.MistakeBank.getItemKey(q.item) : '') ||
+            `idx:${q.item ? q.item.index_ : q.id}`;
+          let group = byWord.get(wKey);
+          if (!group) {
+            group = { wordKey: wKey, item: q.item, questions: [] };
+            byWord.set(wKey, group);
+          }
+          group.questions.push(q);
+        }
+
+        const wordStatsMap =
+          (latestProgressRef.current && latestProgressRef.current.wordStats) || {};
+        const mistakeSet = latestActiveMistakesRef.current || new Set();
+
+        const tier1 = []; // Active mistakes or never-practiced words
+        const tier2 = []; // Practiced with accuracy < 80%
+        const tier3 = []; // Well-known words (accuracy >= 80%)
+
+        for (const g of byWord.values()) {
+          const st = wordStatsMap[g.wordKey];
+          const total = st ? Number(st.total || 0) : 0;
+          const correct = st ? Number(st.correct || 0) : 0;
+          if (mistakeSet.has(g.wordKey) || total === 0) {
+            tier1.push(g);
+          } else if (correct / total < 0.8) {
+            tier2.push(g);
+          } else {
+            tier3.push(g);
+          }
+        }
+
+        const orderedGroups = [...shuffleArray(tier1), ...shuffleArray(tier2), ...shuffleArray(tier3)];
+        const prevHistory = smartRoundHistoryRef.current || {};
+        const nextHistory = { ...prevHistory };
+        const typeCounts = {};
+        const smartList = [];
+
+        for (const g of orderedGroups) {
+          const usedTypes = Array.isArray(nextHistory[g.wordKey]) ? [...nextHistory[g.wordKey]] : [];
+          let eligible = g.questions.filter((q) => !usedTypes.includes(q.type));
+          let updatedUsed = usedTypes;
+          if (eligible.length === 0) {
+            eligible = g.questions;
+            updatedUsed = [];
+          }
+
+          // Balance question types evenly across the round, with random tie-breaking
+          const shuffledEligible = shuffleArray(eligible);
+          let bestQ = shuffledEligible[0];
+          let bestCount = typeCounts[bestQ.type] || 0;
+          for (let i = 1; i < shuffledEligible.length; i++) {
+            const candQ = shuffledEligible[i];
+            const c = typeCounts[candQ.type] || 0;
+            if (c < bestCount) {
+              bestQ = candQ;
+              bestCount = c;
+            }
+          }
+
+          typeCounts[bestQ.type] = (typeCounts[bestQ.type] || 0) + 1;
+          updatedUsed.push(bestQ.type);
+          nextHistory[g.wordKey] = updatedUsed;
+          smartList.push(bestQ);
+        }
+
+        smartRoundHistoryRef.current = nextHistory;
+        return smartList;
+      }
+
       const shuffled = shuffleArray(candidates);
       return quizFormat === 'exam25' ? shuffled.slice(0, 25) : shuffled;
     }, [
@@ -1873,14 +1957,14 @@
       }
     }, [selectedAnswer]);
 
-    // 3. Auto-scroll cleanly back to the top when moving between questions or showing Exam Results
+    // 3. Auto-scroll cleanly back to the top when moving between questions or showing Exam/Round Results
     useEffect(() => {
       if (activeTab === 'quiz') {
         if (window.scrollY > 24) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
-    }, [currentQuestionIndex, examFinished]);
+    }, [currentQuestionIndex, examFinished, smartRoundFinished]);
 
     const recordQuizMistakeOutcome = (question, isCorrect, extraWrongItem = null) => {
       if (!question || !question.item) return;
@@ -1940,6 +2024,9 @@
           : activeMistakes.map((m) => m.key);
       setMistakesSessionKeys(keys);
       setQuizFormat('mistakes');
+      smartRoundHistoryRef.current = {};
+      setSmartRoundNumber(1);
+      setSmartRoundFinished(false);
       setQuizLessonFilter([]);
       setQuizCategoryFilter([]);
       setQuizQuestionType([]);
@@ -2173,6 +2260,13 @@
         ...questionSnapshots,
         [currentQuestionIndex]: captureCurrentSnapshot(),
       };
+      if (quizFormat === 'smart' && currentQuestionIndex + 1 >= quizQuestions.length) {
+        setQuestionSnapshots({});
+        setHighestQuestionIndex(0);
+        setSmartRoundFinished(true);
+        applyQuestionSnapshot(null);
+        return;
+      }
       if (quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length) {
         const totalQ = quizQuestions.length;
         const pct = totalQ > 0 ? Math.round((quizStats.correct / totalQ) * 100) : 0;
@@ -2205,6 +2299,22 @@
       setCurrentQuestionIndex(targetIdx);
     };
 
+    const handleStartNextSmartRound = () => {
+      clearPendingSpeech();
+      setQuizMetaPopover(null);
+      setOptionInfoPopover(null);
+      setSmartRoundNumber((n) => n + 1);
+      setSmartRoundFinished(false);
+      setQuestionSnapshots({});
+      setHighestQuestionIndex(0);
+      applyQuestionSnapshot(null);
+      setCurrentQuestionIndex(0);
+      setQuizStats({ correct: 0, total: 0, streak: 0 });
+      setExamFinished(false);
+      setQuizSeed((s) => s + 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
     const handleResetQuiz = () => {
       clearPendingSpeech();
       setQuizMetaPopover(null);
@@ -2212,6 +2322,9 @@
       if (quizFormat === 'mistakes') {
         setMistakesSessionKeys(activeMistakes.map((m) => m.key));
       }
+      smartRoundHistoryRef.current = {};
+      setSmartRoundNumber(1);
+      setSmartRoundFinished(false);
       setQuestionSnapshots({});
       setHighestQuestionIndex(0);
       applyQuestionSnapshot(null);
@@ -3563,8 +3676,11 @@
       };
     }, [progress, items, lessons, activeMistakeKeySet, examHistory, uiLang]);
 
-    const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل' }) => {
-      setQuizFormat('all');
+    const startFilteredQuiz = ({ lesson = 'الكل', category = 'الكل', mode = 'smart' }) => {
+      setQuizFormat(mode);
+      smartRoundHistoryRef.current = {};
+      setSmartRoundNumber(1);
+      setSmartRoundFinished(false);
       setQuizLessonFilter(lesson && lesson !== 'الكل' ? [lesson] : []);
       setQuizCategoryFilter(category && category !== 'الكل' ? [category] : []);
       setQuizQuestionType([]);
@@ -3798,13 +3914,16 @@
         ? 'practice'
         : 'library';
 
-    const launchQuizFromHome = (mode = 'all') => {
+    const launchQuizFromHome = (mode = 'smart') => {
       clearPendingSpeech();
       setQuizMetaPopover(null);
       setOptionInfoPopover(null);
       if (mode === 'mistakes') {
         setMistakesSessionKeys(activeMistakes.map((x) => x.key));
       }
+      smartRoundHistoryRef.current = {};
+      setSmartRoundNumber(1);
+      setSmartRoundFinished(false);
       setQuizFormat(mode);
       setQuestionSnapshots({});
       setHighestQuestionIndex(0);
@@ -4260,34 +4379,42 @@
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
-                      onClick=${() => launchQuizFromHome('all')}
+                      onClick=${() => launchQuizFromHome('smart')}
                       style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                     >
-                      <${Play} className="w-4 h-4" />
-                      <span>${T('ابدأ اختبار شامل')}</span>
+                      <${Sparkles} className="w-4 h-4" />
+                      <span>${T('ابدأ جولة ذكية (1×/كلمة)')}</span>
                     </button>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick=${() => launchQuizFromHome('exam25')}
+                        onClick=${() => launchQuizFromHome('all')}
                         style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
                       >
-                        ${T('امتحان 25 سؤال')}
+                        ${T('اختبار شامل')}
                       </button>
                       <button
                         type="button"
-                        onClick=${() => {
-                          setActiveTab('mistakes');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        style=${{ backgroundColor: THEME.lane, color: activeMistakes.length > 0 ? THEME.accent : THEME.fg }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-center"
+                        onClick=${() => launchQuizFromHome('exam25')}
+                        style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-center whitespace-nowrap"
                       >
-                        ${T('بنك الأخطاء ({n})', { n: activeMistakes.length })}
+                        ${T('امتحان 25 سؤال')}
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick=${() => {
+                        setActiveTab('mistakes');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      style=${{ backgroundColor: THEME.lane, color: activeMistakes.length > 0 ? THEME.accent : THEME.fg }}
+                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-center"
+                    >
+                      ${T('بنك الأخطاء ({n})', { n: activeMistakes.length })}
+                    </button>
                   </div>
                 </div>
 
@@ -4454,6 +4581,7 @@
                 >
                   <div className="mobile-pill-strip">
                     ${[
+                      { id: 'smart', label: T('جولة ذكية (1×/كلمة)') },
                       { id: 'all', label: T('اختبار شامل') },
                       { id: 'exam25', label: T('امتحان 25 سؤال') },
                       { id: 'mistakes', label: T('اختبار أخطائي'), count: activeMistakes.length },
@@ -4462,10 +4590,14 @@
                         <button
                           key=${m.id}
                           type="button"
+                          data-quiz-mode=${m.id}
                           onClick=${() => {
                             if (m.id === 'mistakes') {
                               setMistakesSessionKeys(activeMistakes.map((x) => x.key));
                             }
+                            smartRoundHistoryRef.current = {};
+                            setSmartRoundNumber(1);
+                            setSmartRoundFinished(false);
                             setQuizFormat(m.id);
                             setQuestionSnapshots({});
                             setHighestQuestionIndex(0);
@@ -4510,6 +4642,9 @@
                       selected=${quizLessonFilter}
                       options=${availableQuizLessons.map((l) => ({ value: l.name, label: cleanLesson(l.name), count: l.total }))}
                       onChange=${(next) => {
+                        smartRoundHistoryRef.current = {};
+                        setSmartRoundNumber(1);
+                        setSmartRoundFinished(false);
                         setQuizLessonFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4527,6 +4662,9 @@
                       selected=${quizCategoryFilter}
                       options=${availableQuizCategories.map((c) => ({ value: c.name, label: c.name, count: c.total }))}
                       onChange=${(next) => {
+                        smartRoundHistoryRef.current = {};
+                        setSmartRoundNumber(1);
+                        setSmartRoundFinished(false);
                         setQuizCategoryFilter(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4544,6 +4682,9 @@
                       selected=${quizQuestionType}
                       options=${availableQuizTypes.map((t) => ({ value: t.id, label: T(t.label), count: t.total }))}
                       onChange=${(next) => {
+                        smartRoundHistoryRef.current = {};
+                        setSmartRoundNumber(1);
+                        setSmartRoundFinished(false);
                         setQuizQuestionType(next);
                         setQuestionSnapshots({});
                         setHighestQuestionIndex(0);
@@ -4655,6 +4796,101 @@
                             </div>
                           </div>
                         `}
+                      </div>
+                    `
+                  : quizFormat === 'smart' && smartRoundFinished
+                  ? html`
+                      <div ref=${quizCardRef} data-canvas-id="smart-round-summary" className="w-full max-w-4xl mx-auto">
+                        <div className="app-card bg-white rounded-2xl border p-6 sm:p-8 text-center space-y-5">
+                          <div
+                            style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                            className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center"
+                          >
+                            <${Sparkles} className="w-8 h-8" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h2 className="text-2xl font-bold">
+                              ${T('اكتملت الجولة #{n}!', { n: smartRoundNumber })}
+                            </h2>
+                            <p className="text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
+                              ${T('راجعت {n} كلمة بسؤال متنوّع لكل كلمة (الأولوية للكلمات الجديدة والأصعب).', {
+                                n: quizQuestions.length,
+                              })}
+                            </p>
+                          </div>
+                          <div
+                            style=${{ backgroundColor: THEME.lane }}
+                            className="inline-flex flex-wrap items-center justify-center gap-5 sm:gap-7 px-6 sm:px-8 py-4 rounded-2xl"
+                          >
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.primary }}>
+                                ${quizStats.correct} / ${quizQuestions.length}
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('الدرجة النهائية')}</div>
+                            </div>
+                            <div className="w-px h-10 bg-black/[0.1]" />
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.accent }}>
+                                ${quizQuestions.length > 0
+                                  ? Math.round((quizStats.correct / quizQuestions.length) * 100)
+                                  : 0}%
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('النسبة المئوية')}</div>
+                            </div>
+                            <div className="w-px h-10 bg-black/[0.1]" />
+                            <div className="text-center">
+                              <div className="text-2xl sm:text-3xl font-bold font-mono" style=${{ color: THEME.fg }}>
+                                ${quizQuestions.length}
+                              </div>
+                              <div className="text-xs text-slate-600 mt-0.5">${T('كلمات الجولة')}</div>
+                            </div>
+                          </div>
+                          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                            <button
+                              type="button"
+                              data-canvas-id="smart-next-round-btn"
+                              onClick=${handleStartNextSmartRound}
+                              style=${{ backgroundColor: THEME.primary, color: THEME.primaryFg }}
+                              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:opacity-95"
+                            >
+                              <${Sparkles} className="w-4 h-4" />
+                              <span>${T('جولة تانية بأنواع أسئلة مختلفة')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick=${() => {
+                                smartRoundHistoryRef.current = {};
+                                setSmartRoundNumber(1);
+                                setSmartRoundFinished(false);
+                                setQuizFormat('all');
+                                setQuestionSnapshots({});
+                                setHighestQuestionIndex(0);
+                                applyQuestionSnapshot(null);
+                                setCurrentQuestionIndex(0);
+                                setQuizStats({ correct: 0, total: 0, streak: 0 });
+                                setExamFinished(false);
+                                setQuizSeed((s) => s + 1);
+                              }}
+                              style=${{ backgroundColor: THEME.lane, color: THEME.fg }}
+                              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold border border-black/[0.08]"
+                            >
+                              <${RotateCcw} className="w-4 h-4" />
+                              <span>${T('التبديل للاختبار الشامل')}</span>
+                            </button>
+                            ${activeMistakes.length > 0 &&
+                            html`
+                              <button
+                                type="button"
+                                onClick=${() => startMistakesQuiz()}
+                                style=${{ backgroundColor: isDark ? '#3D192B' : '#FCE7F3', color: THEME.accent }}
+                                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold"
+                              >
+                                <${Target} className="w-4 h-4" />
+                                <span>${T('اختبر أخطائي مباشرة ({n})', { n: activeMistakes.length })}</span>
+                              </button>
+                            `}
+                          </div>
+                        </div>
                       </div>
                     `
                   : currentQuestion
@@ -4778,7 +5014,20 @@
                           </div>
 
                           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                            <span className="text-[11px] sm:text-xs font-mono text-slate-500 whitespace-nowrap">
+                            ${quizFormat === 'smart' &&
+                            html`
+                              <span
+                                data-canvas-id="smart-round-badge"
+                                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                                className="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold whitespace-nowrap border border-black/[0.06]"
+                              >
+                                ${T('جولة #{n}', { n: smartRoundNumber })}
+                              </span>
+                            `}
+                            <span
+                              data-canvas-id="quiz-progress-counter"
+                              className="text-[11px] sm:text-xs font-mono text-slate-500 whitespace-nowrap"
+                            >
                               ${(currentQuestionIndex % quizQuestions.length) + 1}/${quizQuestions.length}
                             </span>
                             <div
@@ -5800,7 +6049,9 @@
                                 className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm"
                               >
                                 <span>
-                                  ${quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
+                                  ${quizFormat === 'smart' && currentQuestionIndex + 1 >= quizQuestions.length
+                                    ? T('عرض نتيجة الجولة')
+                                    : quizFormat === 'exam25' && currentQuestionIndex + 1 >= quizQuestions.length
                                     ? T('عرض النتيجة النهائية')
                                     : currentQuestionIndex < highestQuestionIndex
                                     ? T('متابعة التالي')
@@ -9755,7 +10006,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.32' })}</span>
+                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.34' })}</span>
                   </button>
 
                   <button

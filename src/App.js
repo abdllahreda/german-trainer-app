@@ -983,6 +983,303 @@
     const listeningOptionsRef = useRef(null);
     const listeningPlayTokenRef = useRef(0);
 
+    // Immersive UI Translation Helper (Arabic meaning + German audio peek when UI is DE / EN)
+    const UI_HINT_STORAGE_KEY = 'german_trainer_ui_hint_mode_v1';
+    const [uiHintMode, setUiHintMode] = useState(() => {
+      try {
+        const saved = localStorage.getItem(UI_HINT_STORAGE_KEY);
+        if (saved === 'hover' || saved === 'alt' || saved === 'off') return saved;
+      } catch (e) {}
+      return 'hover';
+    });
+    const handleChangeUiHintMode = (mode) => {
+      const valid = mode === 'alt' || mode === 'off' ? mode : 'hover';
+      setUiHintMode(valid);
+      setUiPeek(null);
+      try {
+        localStorage.setItem(UI_HINT_STORAGE_KEY, valid);
+      } catch (e) {}
+    };
+    const [uiPeek, setUiPeek] = useState(null);
+    const uiPeekHoverElRef = useRef(null);
+    const uiPeekStashedRef = useRef(null);
+    const uiPeekOverPillRef = useRef(false);
+    const uiPeekShowTimerRef = useRef(null);
+    const uiPeekHideTimerRef = useRef(null);
+    const uiPeekTouchTimerRef = useRef(null);
+    const uiPeekSuppressClickUntilRef = useRef(0);
+
+    const restoreStashedUiPeekTitle = () => {
+      const st = uiPeekStashedRef.current;
+      if (st && st.el) {
+        try {
+          if (st.el.getAttribute('data-stashed-title') !== null) {
+            st.el.setAttribute('title', st.title);
+            st.el.removeAttribute('data-stashed-title');
+          }
+        } catch (e) {}
+      }
+      uiPeekStashedRef.current = null;
+    };
+
+    const clearUiPeekTimers = () => {
+      if (uiPeekShowTimerRef.current) {
+        clearTimeout(uiPeekShowTimerRef.current);
+        uiPeekShowTimerRef.current = null;
+      }
+      if (uiPeekHideTimerRef.current) {
+        clearTimeout(uiPeekHideTimerRef.current);
+        uiPeekHideTimerRef.current = null;
+      }
+      if (uiPeekTouchTimerRef.current) {
+        clearTimeout(uiPeekTouchTimerRef.current);
+        uiPeekTouchTimerRef.current = null;
+      }
+    };
+
+    const dismissUiPeek = () => {
+      clearUiPeekTimers();
+      restoreStashedUiPeekTitle();
+      setUiPeek(null);
+    };
+
+    useEffect(() => {
+      if (uiLang === 'ar' || uiHintMode === 'off' || !window.AppI18n || !window.AppI18n.lookupArabicForText) {
+        dismissUiPeek();
+        return;
+      }
+
+      const resolvePeekFromNode = (startNode) => {
+        if (!startNode || startNode.nodeType !== 1) return null;
+        if (startNode.closest && (startNode.closest('[data-ui-peek-pill="true"]') || startNode.closest('[data-ui-peek-ignore="true"]'))) {
+          return null;
+        }
+        let el = startNode;
+        for (let depth = 0; depth < 5 && el && el !== document.body; depth++) {
+          const tag = el.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || tag === 'IFRAME') {
+            return null;
+          }
+          // 1. Direct compact text content match
+          const interactiveCount = el.querySelectorAll ? el.querySelectorAll('button, a, input, select').length : 0;
+          const isLeafLike = tag === 'BUTTON' || tag === 'A' || interactiveCount <= 1;
+          if (isLeafLike) {
+            const rawText = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (rawText && rawText.length <= 180) {
+              const hit = window.AppI18n.lookupArabicForText(rawText, uiLang);
+              if (hit) {
+                const anchor = el.closest('button, a') || el;
+                return { anchor, arabic: hit.arabic, sourceText: hit.sourceText };
+              }
+            }
+          }
+          // 2. Tooltip / aria-label match (great for icon-only buttons like Settings, Dark Mode, Sync, Close)
+          const attrText =
+            el.getAttribute('data-stashed-title') || el.getAttribute('title') || el.getAttribute('aria-label') || '';
+          if (attrText) {
+            const hit = window.AppI18n.lookupArabicForText(attrText, uiLang);
+            if (hit) {
+              return { anchor: el, arabic: hit.arabic, sourceText: hit.sourceText };
+            }
+          }
+          el = el.parentElement;
+        }
+        return null;
+      };
+
+      const showPeekForMatch = (match) => {
+        if (!match || !match.anchor || !match.anchor.isConnected) return;
+        const rect = match.anchor.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return;
+
+        restoreStashedUiPeekTitle();
+        const existingTitle = match.anchor.getAttribute('title');
+        if (existingTitle) {
+          match.anchor.setAttribute('data-stashed-title', existingTitle);
+          match.anchor.removeAttribute('title');
+          uiPeekStashedRef.current = { el: match.anchor, title: existingTitle };
+        }
+
+        const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+        const estHalfW = Math.min(175, Math.max(78, match.arabic.length * 4.4 + (uiLang === 'de' ? 46 : 24)));
+        const centerX = rect.left + rect.width / 2;
+        const clampedLeft = Math.max(10 + estHalfW, Math.min(vw - 10 - estHalfW, centerX));
+        const showAbove = rect.top >= 58;
+
+        setUiPeek({
+          arabic: match.arabic,
+          sourceText: match.sourceText,
+          left: Math.round(clampedLeft),
+          top: Math.round(showAbove ? rect.top - 8 : rect.bottom + 8),
+          placement: showAbove ? 'above' : 'below',
+        });
+      };
+
+      const scheduleHide = (delayMs = 240) => {
+        if (uiPeekHideTimerRef.current) clearTimeout(uiPeekHideTimerRef.current);
+        uiPeekHideTimerRef.current = setTimeout(() => {
+          uiPeekHideTimerRef.current = null;
+          if (!uiPeekOverPillRef.current) {
+            restoreStashedUiPeekTitle();
+            setUiPeek(null);
+          }
+        }, delayMs);
+      };
+
+      const handleMouseOver = (e) => {
+        const target = e.target;
+        if (target && target.closest && target.closest('[data-ui-peek-pill="true"]')) {
+          if (uiPeekHideTimerRef.current) {
+            clearTimeout(uiPeekHideTimerRef.current);
+            uiPeekHideTimerRef.current = null;
+          }
+          return;
+        }
+        uiPeekHoverElRef.current = target;
+        if (uiPeekShowTimerRef.current) {
+          clearTimeout(uiPeekShowTimerRef.current);
+          uiPeekShowTimerRef.current = null;
+        }
+
+        const match = resolvePeekFromNode(target);
+        if (!match) {
+          scheduleHide(220);
+          return;
+        }
+
+        if (uiHintMode === 'alt') {
+          if (!e.altKey) {
+            scheduleHide(180);
+            return;
+          }
+          if (uiPeekHideTimerRef.current) {
+            clearTimeout(uiPeekHideTimerRef.current);
+            uiPeekHideTimerRef.current = null;
+          }
+          uiPeekShowTimerRef.current = setTimeout(() => {
+            uiPeekShowTimerRef.current = null;
+            showPeekForMatch(match);
+          }, 120);
+          return;
+        }
+
+        // 'hover' mode: calm 550ms hover pause so normal mouse movement has zero noise
+        if (uiPeekHideTimerRef.current) {
+          clearTimeout(uiPeekHideTimerRef.current);
+          uiPeekHideTimerRef.current = null;
+        }
+        uiPeekShowTimerRef.current = setTimeout(() => {
+          uiPeekShowTimerRef.current = null;
+          showPeekForMatch(match);
+        }, 550);
+      };
+
+      const handleKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          dismissUiPeek();
+          return;
+        }
+        if (uiHintMode === 'alt' && e.key === 'Alt' && uiPeekHoverElRef.current) {
+          const match = resolvePeekFromNode(uiPeekHoverElRef.current);
+          if (match) {
+            if (uiPeekHideTimerRef.current) {
+              clearTimeout(uiPeekHideTimerRef.current);
+              uiPeekHideTimerRef.current = null;
+            }
+            showPeekForMatch(match);
+          }
+        }
+      };
+
+      const handleKeyUp = (e) => {
+        if (uiHintMode === 'alt' && e.key === 'Alt') {
+          if (uiPeekShowTimerRef.current) {
+            clearTimeout(uiPeekShowTimerRef.current);
+            uiPeekShowTimerRef.current = null;
+          }
+          scheduleHide(240);
+        }
+      };
+
+      const handleScroll = () => {
+        dismissUiPeek();
+      };
+
+      const handleClickCapture = (e) => {
+        if (e.target && e.target.closest && e.target.closest('[data-ui-peek-pill="true"]')) {
+          return;
+        }
+        if (Date.now() < uiPeekSuppressClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        dismissUiPeek();
+      };
+
+      // Mobile / Touch: gentle 450ms Long-Press shows Arabic meaning without triggering button click
+      let touchStartX = 0;
+      let touchStartY = 0;
+      const handleTouchStart = (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const target = e.target;
+        if (target && target.closest && target.closest('[data-ui-peek-pill="true"]')) return;
+        if (uiPeekTouchTimerRef.current) clearTimeout(uiPeekTouchTimerRef.current);
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        const match = resolvePeekFromNode(target);
+        if (!match) {
+          dismissUiPeek();
+          return;
+        }
+        uiPeekTouchTimerRef.current = setTimeout(() => {
+          uiPeekTouchTimerRef.current = null;
+          uiPeekSuppressClickUntilRef.current = Date.now() + 750;
+          showPeekForMatch(match);
+        }, 450);
+      };
+
+      const handleTouchMove = (e) => {
+        if (!uiPeekTouchTimerRef.current || !e.touches || e.touches.length !== 1) return;
+        const dx = Math.abs(e.touches[0].clientX - touchStartX);
+        const dy = Math.abs(e.touches[0].clientY - touchStartY);
+        if (dx > 10 || dy > 10) {
+          clearTimeout(uiPeekTouchTimerRef.current);
+          uiPeekTouchTimerRef.current = null;
+        }
+      };
+
+      const handleTouchEnd = () => {
+        if (uiPeekTouchTimerRef.current) {
+          clearTimeout(uiPeekTouchTimerRef.current);
+          uiPeekTouchTimerRef.current = null;
+        }
+      };
+
+      document.addEventListener('mouseover', handleMouseOver, { passive: true });
+      document.addEventListener('keydown', handleKeyDown);
+      document.addEventListener('keyup', handleKeyUp);
+      window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+      document.addEventListener('click', handleClickCapture, true);
+      document.addEventListener('touchstart', handleTouchStart, { passive: true });
+      document.addEventListener('touchmove', handleTouchMove, { passive: true });
+      document.addEventListener('touchend', handleTouchEnd, { passive: true });
+      document.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+      return () => {
+        dismissUiPeek();
+        document.removeEventListener('mouseover', handleMouseOver);
+        document.removeEventListener('keydown', handleKeyDown);
+        document.removeEventListener('keyup', handleKeyUp);
+        window.removeEventListener('scroll', handleScroll, true);
+        document.removeEventListener('click', handleClickCapture, true);
+        document.removeEventListener('touchstart', handleTouchStart);
+        document.removeEventListener('touchmove', handleTouchMove);
+        document.removeEventListener('touchend', handleTouchEnd);
+        document.removeEventListener('touchcancel', handleTouchEnd);
+      };
+    }, [uiLang, uiHintMode]);
+
     const [quizQuestionType, setQuizQuestionType] = useState([]); // [] = all types
     const [quizLessonFilter, setQuizLessonFilter] = useState([]); // [] = all lessons
     const [quizCategoryFilter, setQuizCategoryFilter] = useState([]); // [] = all categories
@@ -4229,6 +4526,70 @@
           </div>
         `}
 
+        <!-- Immersive UI Translation Helper Micro-Pill (DE / EN mode only) -->
+        ${uiPeek &&
+        uiLang !== 'ar' &&
+        renderPortaledPopover(html`
+          <div
+            data-canvas-id="ui-peek-pill"
+            data-ui-peek-pill="true"
+            dir="rtl"
+            onMouseEnter=${() => {
+              uiPeekOverPillRef.current = true;
+              if (uiPeekHideTimerRef.current) {
+                clearTimeout(uiPeekHideTimerRef.current);
+                uiPeekHideTimerRef.current = null;
+              }
+            }}
+            onMouseLeave=${() => {
+              uiPeekOverPillRef.current = false;
+              if (uiPeekHideTimerRef.current) clearTimeout(uiPeekHideTimerRef.current);
+              uiPeekHideTimerRef.current = setTimeout(() => {
+                uiPeekHideTimerRef.current = null;
+                if (!uiPeekOverPillRef.current) {
+                  restoreStashedUiPeekTitle();
+                  setUiPeek(null);
+                }
+              }, 160);
+            }}
+            style=${{
+              position: 'fixed',
+              left: `${uiPeek.left}px`,
+              top: `${uiPeek.top}px`,
+              transform: uiPeek.placement === 'above' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+              zIndex: 90,
+              maxWidth: 'min(340px, calc(100vw - 20px))',
+              backgroundColor: isDark ? 'rgba(20, 34, 31, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+              color: isDark ? '#F1F5F9' : '#0F172A',
+              borderColor: isDark ? 'rgba(94, 234, 212, 0.35)' : 'rgba(61, 140, 128, 0.35)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+            }}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full border shadow-xl text-right"
+          >
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style=${{ backgroundColor: THEME.primary }} />
+            <span className="text-xs sm:text-[13px] font-bold leading-snug">
+              ${uiPeek.arabic}
+            </span>
+            ${uiLang === 'de' &&
+            html`
+              <button
+                type="button"
+                data-canvas-id="ui-peek-speak-btn"
+                onClick=${(e) => {
+                  e.stopPropagation();
+                  speakGerman(uiPeek.sourceText);
+                }}
+                style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                className="p-1 rounded-full hover:opacity-85 transition-opacity shrink-0"
+                title=${T('استمع لنطق هذا العنصر بالألمانية')}
+              >
+                <${Volume2} className="w-3.5 h-3.5" />
+              </button>
+            `}
+          </div>
+        `)}
+
         <!-- LAYER 2: Controlling Navigation Header (Tucks on scroll down, glides back on scroll up) -->
         <div
           ref=${headerRef}
@@ -5448,6 +5809,7 @@
                             : html`
                                 <div className="flex items-center justify-center gap-2.5 flex-wrap">
                                   <div
+                                    data-ui-peek-ignore="true"
                                     dir=${currentQuestion.type === 'sentence' ? 'rtl' : 'ltr'}
                                     className=${`${getTargetFontClass(currentQuestion.target)} font-bold tracking-tight`}
                                   >
@@ -10374,6 +10736,64 @@
                       `;
                     })}
                   </div>
+
+                  <!-- Immersive UI Arabic Translation Helper Mode Selector -->
+                  <div className="pt-2.5 mt-1 border-t border-black/[0.08] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-slate-800">
+                        ${T('مساعد فهم الواجهة بالعربية')}
+                      </span>
+                      <span
+                        style=${{ backgroundColor: THEME.lane, color: THEME.primary }}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                      >
+                        ${uiHintMode === 'hover'
+                          ? T('تلقائي (0.55ث)')
+                          : uiHintMode === 'alt'
+                          ? T('مع مفتاح Alt')
+                          : T('إيقاف')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      ${T('عند استخدام الألمانية أو الإنجليزية، يعرض تلميحاً أنيقاً بالمعنى العربي + النطق الصوتي لأي زر أو عنوان.')}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      ${[
+                        { id: 'hover', label: T('تلقائي (0.55ث)'), sub: T('توقف بالماوس / مطوّلاً') },
+                        { id: 'alt', label: T('مع مفتاح Alt'), sub: T('Alt + ماوس / مطوّلاً') },
+                        { id: 'off', label: T('إيقاف'), sub: T('انغماس كامل') },
+                      ].map((opt) => {
+                        const active = uiHintMode === opt.id;
+                        return html`
+                          <button
+                            key=${opt.id}
+                            type="button"
+                            data-ui-hint-mode=${opt.id}
+                            onClick=${() => handleChangeUiHintMode(opt.id)}
+                            style=${
+                              active
+                                ? {
+                                    backgroundColor: THEME.primary,
+                                    color: THEME.primaryFg,
+                                    borderColor: THEME.primary,
+                                  }
+                                : {
+                                    backgroundColor: THEME.card,
+                                    color: THEME.fg,
+                                    borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)',
+                                  }
+                            }
+                            className="flex flex-col items-center justify-center gap-0.5 px-1.5 py-2 rounded-xl border text-center transition-all"
+                          >
+                            <span className="text-[11px] font-bold leading-tight">${opt.label}</span>
+                            <span className=${`text-[9px] leading-tight ${active ? 'opacity-90' : 'text-slate-500'}`}>
+                              ${opt.sub}
+                            </span>
+                          </button>
+                        `;
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Google Sheet Live Sync Card -->
@@ -10544,7 +10964,7 @@
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold hover:opacity-90"
                   >
                     <${RefreshCw} className="w-4 h-4" />
-                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.36' })}</span>
+                    <span>${T('تحديث نسخة التطبيق ({v})', { v: window.__APP_VERSION__ || 'v1.37' })}</span>
                   </button>
 
                   <button

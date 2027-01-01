@@ -983,6 +983,28 @@
       en: 'Language switched to {l} ✓',
       de: 'Sprache auf {l} umgestellt ✓',
     },
+    'مساعد فهم الواجهة بالعربية': {
+      en: 'Arabic UI Translation Helper',
+      de: 'Arabische Übersetzungshilfe (UI)',
+    },
+    'عند استخدام الألمانية أو الإنجليزية، يعرض تلميحاً أنيقاً بالمعنى العربي + النطق الصوتي لأي زر أو عنوان.': {
+      en: 'In German or English mode, shows a subtle Arabic meaning pill + audio for any button or label.',
+      de: 'Zeigt im Deutsch-/Englisch-Modus dezent die arabische Bedeutung + Aussprache für Buttons & Titel.',
+    },
+    'تلقائي (0.55ث)': { en: 'Auto (0.55s)', de: 'Auto (0,55s)' },
+    'توقف بالماوس / مطوّلاً': { en: 'Pause hover / Hold', de: 'Kurz ruhen / Halten' },
+    'مع مفتاح Alt': { en: 'With Alt Key', de: 'Mit Alt-Taste' },
+    'Alt + ماوس / مطوّلاً': { en: 'Alt + Hover / Hold', de: 'Alt + Maus / Halten' },
+    'إيقاف': { en: 'Off', de: 'Aus' },
+    'انغماس كامل': { en: 'Full Immersion', de: 'Volle Immersion' },
+    'استمع لنطق هذا العنصر بالألمانية': {
+      en: 'Listen to German pronunciation',
+      de: 'Deutsche Aussprache anhören',
+    },
+    'صباح الخير': { en: 'Good morning!', de: 'Guten Morgen!' },
+    'نهارك سعيد': { en: 'Good day!', de: 'Guten Tag!' },
+    'مساء الخير': { en: 'Good evening!', de: 'Guten Abend!' },
+    'ليلة سعيدة': { en: 'Good night!', de: 'Gute Nacht!' },
   };
 
   function getSavedLang() {
@@ -1055,6 +1077,124 @@
     return ar;
   }
 
+  // Lazy reverse-lookup index (DE/EN rendered UI text -> Arabic meaning)
+  // Powers the zero-overhead Immersive UI Translation Helper.
+  const reverseCache = {};
+
+  function normalizeLookupText(str) {
+    return String(str || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function stripTrailingColon(str) {
+    return normalizeLookupText(str).replace(/[:：]\s*$/, '').trim();
+  }
+
+  function escapeRegexLiteral(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function getReverseIndex(lang) {
+    if (lang !== 'de' && lang !== 'en') return null;
+    if (reverseCache[lang]) return reverseCache[lang];
+
+    const exact = new Map();
+    const templates = [];
+
+    const addExact = (translated, arKey) => {
+      const clean = normalizeLookupText(translated);
+      if (!clean) return;
+      if (!exact.has(clean)) exact.set(clean, arKey);
+      const noColon = stripTrailingColon(clean);
+      if (noColon && !exact.has(noColon)) exact.set(noColon, arKey);
+    };
+
+    for (const arKey of Object.keys(DICT)) {
+      const entry = DICT[arKey];
+      const val = entry && entry[lang];
+      if (!val || typeof val !== 'string') continue;
+
+      if (/\{[a-zA-Z0-9_]+\}/.test(val)) {
+        const varNames = [];
+        let pattern = '';
+        let lastIdx = 0;
+        const placeholderRe = /\{([a-zA-Z0-9_]+)\}/g;
+        let m;
+        while ((m = placeholderRe.exec(val)) !== null) {
+          pattern += escapeRegexLiteral(val.slice(lastIdx, m.index));
+          varNames.push(m[1]);
+          pattern += '(.+?)';
+          lastIdx = m.index + m[0].length;
+        }
+        pattern += escapeRegexLiteral(val.slice(lastIdx));
+        const staticLen = val.replace(/\{[a-zA-Z0-9_]+\}/g, '').trim().length;
+        try {
+          templates.push({
+            regex: new RegExp(`^${pattern}$`),
+            varNames,
+            arKey,
+            staticLen,
+          });
+        } catch (e) {}
+      } else {
+        addExact(val, arKey);
+      }
+    }
+
+    // Prefer more specific templates first
+    templates.sort((a, b) => b.staticLen - a.staticLen);
+    reverseCache[lang] = { exact, templates };
+    return reverseCache[lang];
+  }
+
+  function lookupArabicForText(rawText, langOverride) {
+    const lang = langOverride || currentLang;
+    if (lang !== 'de' && lang !== 'en') return null;
+    const idx = getReverseIndex(lang);
+    if (!idx) return null;
+
+    const clean = normalizeLookupText(rawText);
+    if (!clean || clean.length > 180) return null;
+    if (!/[A-Za-zÄÖÜäöüß]/.test(clean)) return null;
+
+    const candidates = [clean];
+    const noColon = stripTrailingColon(clean);
+    if (noColon && noColon !== clean) candidates.push(noColon);
+    // Handle buttons whose innerText includes a trailing badge number (e.g. "Fehler-Quiz 74")
+    const noTrailCount = noColon.replace(/\s+\d+$/, '').trim();
+    if (noTrailCount && noTrailCount !== noColon && noTrailCount.length >= 2) {
+      candidates.push(noTrailCount);
+    }
+
+    for (const cand of candidates) {
+      const hit = idx.exact.get(cand);
+      if (hit) {
+        return {
+          arabic: stripTrailingColon(hit),
+          sourceText: cand,
+        };
+      }
+    }
+
+    for (const cand of candidates) {
+      for (let i = 0; i < idx.templates.length; i++) {
+        const tpl = idx.templates[i];
+        const m = tpl.regex.exec(cand);
+        if (m) {
+          const vars = {};
+          for (let j = 0; j < tpl.varNames.length; j++) {
+            vars[tpl.varNames[j]] = m[j + 1];
+          }
+          return {
+            arabic: stripTrailingColon(interpolate(tpl.arKey, vars)),
+            sourceText: cand,
+          };
+        }
+      }
+    }
+
+    return null;
+  }
+
   // Apply on initial load
   applyDocumentLang(currentLang);
 
@@ -1070,5 +1210,6 @@
     applyDocumentLang,
     t,
     pick,
+    lookupArabicForText,
   };
 })();
